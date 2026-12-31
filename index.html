@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Coaster Figure 3D & POV</title>
+  <title>Coaster 3D Figure & Wipe POV</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body { overflow: hidden; background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; touch-action: none; }
@@ -76,8 +76,8 @@
 
     <div class="row">
       <button id="btn-mode-edit" class="mode-btn active-edit">🗺️ 編集</button>
-      <button id="btn-mode-3d" class="mode-btn">🏛️ 3D全体像</button>
-      <button id="btn-mode-ride" class="mode-btn">🎢 乗る (POV)</button>
+      <button id="btn-mode-3d" class="mode-btn">🏛️ 3D全体＋ワイプ</button>
+      <button id="btn-mode-ride" class="mode-btn">🎢 全画面で乗る</button>
     </div>
 
     <div class="row" id="edit-actions">
@@ -85,9 +85,9 @@
       <button id="btn-del" class="sub-btn">－ 点削除</button>
       <button id="btn-reset" class="sub-btn">初期化</button>
     </div>
-    <div class="row" id="ride-actions" style="display:none;">
+    <div class="row" id="sound-actions" style="display:none;">
       <button id="btn-mute" class="sub-btn">🔊 効果音 ON</button>
-      <button id="btn-auto-rot" class="sub-btn">🔄 自動回転 ON</button>
+      <button id="btn-wipe-toggle" class="sub-btn">📺 ワイプ表示 ON</button>
     </div>
   </div>
 
@@ -195,20 +195,22 @@
 
     function updateSound(speed, dy, dt) {
       if (!audioCtx) return;
-      if (isMuted || currentMode !== 'ride') {
+      const activeSound = (currentMode === 'ride') || (currentMode === 'view3d' && showWipe);
+      if (isMuted || !activeSound) {
         if (windGain) windGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
         if (rumbleGain) rumbleGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
         return;
       }
 
+      const volScale = currentMode === 'view3d' ? 0.45 : 1.0;
       const now = audioCtx.currentTime;
       const speedRatio = Math.max(0, Math.min(1, (speed - 0.45) / 1.55));
 
-      const targetWind = Math.pow(speedRatio, 1.4) * 0.35 + (dy < -0.35 ? 0.09 : 0);
+      const targetWind = (Math.pow(speedRatio, 1.4) * 0.35 + (dy < -0.35 ? 0.09 : 0)) * volScale;
       windGain.gain.setTargetAtTime(Math.min(0.42, targetWind), now, 0.08);
       windFilter.frequency.setTargetAtTime(200 + speedRatio * 780, now, 0.08);
 
-      rumbleGain.gain.setTargetAtTime(0.04 + speedRatio * 0.10, now, 0.06);
+      rumbleGain.gain.setTargetAtTime((0.04 + speedRatio * 0.10) * volScale, now, 0.06);
       rumbleOsc.frequency.setTargetAtTime(36 + speedRatio * 48, now, 0.06);
 
       if (dy > 0.2 && speed < 0.95) {
@@ -251,47 +253,48 @@
       ];
       selectedIdx = 0;
 
+      // 地面のオブジェクト（超高所から見たときに高さが際立つサイズ感に調整）
       sceneryObjects = [];
-      for (let i = 0; i < 260; i++) {
+      for (let i = 0; i < 280; i++) {
         sceneryObjects.push({
           x: (Math.random() - 0.5) * 3.8,
           z: (Math.random() - 0.5) * 3.8,
           type: i % 5 === 0 ? 'tower' : 'tree',
-          h: i % 5 === 0 ? 45 + Math.random() * 85 : 9 + Math.random() * 10,
+          h: i % 5 === 0 ? 22 + Math.random() * 38 : 6 + Math.random() * 6,
           color: i % 5 === 0 ? '#475569' : (i % 2 === 0 ? '#15803d' : '#166534')
         });
       }
 
       dioramaTrees = [];
       for (let i = 0; i < 45; i++) {
-        const tx = (Math.random() - 0.5) * 1.85;
-        const tz = (Math.random() - 0.5) * 1.85;
         dioramaTrees.push({
-          x: tx,
-          z: tz,
+          x: (Math.random() - 0.5) * 1.85,
+          z: (Math.random() - 0.5) * 1.85,
           type: i % 6 === 0 ? 'tower' : 'tree',
           h: i % 6 === 0 ? 35 + Math.random() * 45 : 10 + Math.random() * 8
         });
       }
 
+      // 雲の層（高度65m〜135mに配置し、100m地点では雲の中〜雲の上へ突き抜ける！）
       clouds3D = [];
-      for (let i = 0; i < 75; i++) {
+      for (let i = 0; i < 85; i++) {
         clouds3D.push({
           x: (Math.random() - 0.5) * 5.2,
           z: (Math.random() - 0.5) * 5.2,
-          y: 110 + Math.random() * 130,
-          radius: 22 + Math.random() * 26,
+          y: 65 + Math.random() * 75,
+          radius: 18 + Math.random() * 24,
           drift: (Math.random() - 0.5) * 0.0003
         });
       }
 
+      // 熱気球（高度20m〜85m）
       balloons3D = [];
       const balloonColors = ['#f43f5e', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899'];
-      for (let i = 0; i < 32; i++) {
+      for (let i = 0; i < 34; i++) {
         balloons3D.push({
           x: (Math.random() - 0.5) * 2.8,
           z: (Math.random() - 0.5) * 2.8,
-          y: 25 + (i % 5) * 18,
+          y: 20 + (i % 5) * 16,
           color: balloonColors[i % balloonColors.length],
           phase: Math.random() * Math.PI * 2
         });
@@ -345,9 +348,9 @@
     const btnModeRide = document.getElementById('btn-mode-ride');
 
     const editActions = document.getElementById('edit-actions');
-    const rideActions = document.getElementById('ride-actions');
+    const soundActions = document.getElementById('sound-actions');
     const btnMute = document.getElementById('btn-mute');
-    const btnAutoRot = document.getElementById('btn-auto-rot');
+    const btnWipeToggle = document.getElementById('btn-wipe-toggle');
     const btnAdd = document.getElementById('btn-add');
     const btnDel = document.getElementById('btn-del');
     const btnReset = document.getElementById('btn-reset');
@@ -359,7 +362,7 @@
     let figYaw = 0.65;
     let figPitch = 0.52;
     let figZoom = 1.0;
-    let autoRotate3D = true;
+    let showWipe = true;
 
     function setMode(mode) {
       currentMode = mode;
@@ -370,29 +373,22 @@
       heightControl.style.display = mode === 'edit' ? 'flex' : 'none';
       zoomControl.style.display = mode === 'view3d' ? 'flex' : 'none';
       editActions.style.display = mode === 'edit' ? 'flex' : 'none';
-      rideActions.style.display = mode !== 'edit' ? 'flex' : 'none';
+      soundActions.style.display = mode !== 'edit' ? 'flex' : 'none';
 
       if (mode === 'edit') {
         modeBadge.textContent = '🗺️ 路線デザイン';
         hint.textContent = '丸い点をドラッグして広大なコースを作成（最大高さ120m）';
         updateSliderUI();
       } else if (mode === 'view3d') {
-        btnMute.style.display = 'none';
-        btnAutoRot.style.display = 'block';
-        modeBadge.textContent = '🏛️ 3Dフィギュア全体像';
-        hint.textContent = '指やマウスでドラッグして360度回転・角度変更できます';
-        const maxH = Math.round(Math.max(...trackSamples.map(p => p.y)));
-        speedBadge.textContent = `最高地点: ${maxH}m`;
+        initAudio();
+        btnWipeToggle.style.display = 'block';
+        modeBadge.textContent = '🏛️ 3D全体＋ワイプ';
+        hint.textContent = '指やマウスで好きな角度に回転（右上に乗車目線ワイプ表示中）';
       } else if (mode === 'ride') {
         initAudio();
-        btnMute.style.display = 'block';
-        btnAutoRot.style.display = 'none';
-        rideIndex = 0;
-        rideSpeed = 0.7;
-        smoothPitch = 0;
-        smoothRoll = 0;
-        modeBadge.textContent = '🎢 大型コース走行中';
-        hint.textContent = '広大なコースを走行中！遠くのレールまで見渡せます';
+        btnWipeToggle.style.display = 'none';
+        modeBadge.textContent = '🎢 全画面走行中';
+        hint.textContent = '100m級の超高所からの急降下を体感！';
       }
     }
 
@@ -424,9 +420,9 @@
       btnMute.textContent = isMuted ? '🔇 効果音 OFF' : '🔊 効果音 ON';
     });
 
-    btnAutoRot.addEventListener('click', () => {
-      autoRotate3D = !autoRotate3D;
-      btnAutoRot.textContent = autoRotate3D ? '🔄 自動回転 ON' : '⏸ 自動回転 OFF';
+    btnWipeToggle.addEventListener('click', () => {
+      showWipe = !showWipe;
+      btnWipeToggle.textContent = showWipe ? '📺 ワイプ表示 ON' : '📺 ワイプ表示 OFF';
     });
 
     btnAdd.addEventListener('click', () => {
@@ -472,6 +468,12 @@
       };
     }
 
+    function getWipeRect() {
+      const w = Math.min(165, W * 0.42);
+      const h = Math.round(w * 0.72);
+      return { x: W - w - 12, y: 54, w, h };
+    }
+
     let isRotating3D = false;
     let lastPointerX = 0;
     let lastPointerY = 0;
@@ -499,6 +501,14 @@
           updateSliderUI();
         }
       } else if (currentMode === 'view3d') {
+        // ワイプ画面をタップしたら全画面乗車モードへ切替
+        if (showWipe) {
+          const wr = getWipeRect();
+          if (px >= wr.x && px <= wr.x + wr.w && py >= wr.y && py <= wr.y + wr.h) {
+            setMode('ride');
+            return;
+          }
+        }
         isRotating3D = true;
         lastPointerX = e.clientX;
         lastPointerY = e.clientY;
@@ -602,32 +612,385 @@
         ctx.fillText(Math.round(n.y) + 'm', s.x, s.y - 20);
       });
     }
-    let dioramaTrainIdx = 0;
-    let dioramaTrainSpeed = 1.2;
+    let rideIndex = 0;
+    let rideSpeed = 0.7;
+    let smoothPitch = 0;
+    let smoothRoll = 0;
 
-    function drawFigure3D() {
-      const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.42, 30, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
+    // 走行物理の更新（3Dフィギュアのミニチュア車両とワイプ／全画面POVで完全共有）
+    function stepRidePhysics() {
+      const idx = Math.floor(rideIndex) % SAMPLE_COUNT;
+      const nextIdx = (idx + 9) % SAMPLE_COUNT;
+      const prevIdx = (idx - 9 + SAMPLE_COUNT) % SAMPLE_COUNT;
+
+      const cur = trackSamples[idx];
+      const nxt = trackSamples[nextIdx];
+      const prv = trackSamples[prevIdx];
+
+      const dx = (nxt.x - cur.x) * WORLD_SCALE;
+      const dz = (nxt.z - cur.z) * WORLD_SCALE;
+      const horizDist = Math.max(0.01, Math.hypot(dx, dz));
+      const yaw = Math.atan2(dz, dx);
+
+      const dy = nxt.y - cur.y;
+      const rawPitch = Math.atan2(dy, horizDist) * 1.65;
+      const clampedPitch = Math.max(-0.82, Math.min(0.85, rawPitch));
+      smoothPitch += (clampedPitch - smoothPitch) * 0.14;
+
+      const prevYaw = Math.atan2(cur.z - prv.z, cur.x - prv.x);
+      let dYaw = yaw - prevYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      const targetRoll = Math.max(-0.42, Math.min(0.42, dYaw * 2.4));
+      smoothRoll += (targetRoll - smoothRoll) * 0.12;
+
+      rideSpeed += -dy * 0.016;
+      rideSpeed *= 0.994;
+      rideSpeed = Math.max(0.48, Math.min(1.95, rideSpeed));
+      rideIndex = (rideIndex + rideSpeed) % SAMPLE_COUNT;
+
+      return { idx, cur, nxt, yaw, dy };
+    }
+
+    // 共通の一人称POVレンダラー（全画面でも右上ワイプ小窓でも描画可能）
+    function renderPOVInBox(now, boxX, boxY, boxW, boxH, isWipe, state) {
+      const { idx, cur, dy, yaw } = state;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(boxX, boxY, boxW, boxH);
+      ctx.clip();
+
+      const fov = Math.min(boxW, boxH) * 0.88;
+      const horizonY = boxY + boxH * 0.48 + Math.tan(smoothPitch) * fov;
+
+      const shakePower = rideSpeed > 1.45 ? (rideSpeed - 1.45) * (isWipe ? 1.0 : 2.2) : 0;
+      const shakeX = (Math.random() - 0.5) * shakePower;
+      const shakeY = (Math.random() - 0.5) * shakePower;
+
+      const cx = boxX + boxW * 0.5;
+      const cy = boxY + boxH * 0.5;
+
+      ctx.translate(cx + shakeX, cy + shakeY);
+      ctx.rotate(-smoothRoll);
+      ctx.translate(-cx, -cy);
+
+      // 高度が上がるほど成層圏のような深い青空へ変化
+      const altRatio = Math.min(1, cur.y / MAX_HEIGHT);
+      const skyGrad = ctx.createLinearGradient(0, boxY - boxH * 1.5, 0, Math.max(boxY, horizonY));
+      skyGrad.addColorStop(0, altRatio > 0.6 ? '#082f49' : '#0c4a6e');
+      skyGrad.addColorStop(0.55, '#0284c7');
+      skyGrad.addColorStop(1, '#e0f2fe');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(boxX - boxW * 0.5, boxY - boxH * 1.5, boxW * 2, boxH * 4);
+
+      const cosY = Math.cos(-yaw);
+      const sinY = Math.sin(-yaw);
+      const cosP = Math.cos(smoothPitch);
+      const sinP = Math.sin(smoothPitch);
+      // 高い場所ほど視界の基準スケールが広がり、地面が遠く小さく見える
+      const camHeight = cur.y * 1.35 + 2.8;
+
+      function projectPoint(wx, wy, wz) {
+        const rx = (wx - cur.x) * WORLD_SCALE;
+        const rz = (wz - cur.z) * WORLD_SCALE;
+        const ry = wy - camHeight;
+
+        const f1 = rx * cosY - rz * sinY;
+        const right = rx * sinY + rz * cosY;
+
+        const forward = f1 * cosP + ry * sinP;
+        const up = -f1 * sinP + ry * cosP;
+
+        if (forward <= 1.5) return null;
+        const scale = fov / forward;
+        return {
+          x: cx + right * scale,
+          y: boxY + boxH * 0.48 - up * scale,
+          scale: scale,
+          depth: forward
+        };
+      }
+
+      // 3D雲（高度65m〜140m：100m地点では雲を見下ろす！）
+      const visibleClouds = [];
+      clouds3D.forEach(c => {
+        c.x += c.drift;
+        if (c.x > 2.6) c.x = -2.6;
+        const p = projectPoint(c.x, c.y, c.z);
+        if (p && p.depth < 2200) {
+          visibleClouds.push({ c, p });
+        }
+      });
+      visibleClouds.sort((a, b) => b.p.depth - a.p.depth);
+
+      visibleClouds.forEach(({ c, p }) => {
+        const r = Math.max(4, c.radius * p.scale);
+        const alpha = Math.max(0.2, Math.min(0.92, 1 - p.depth / 2200));
+
+        ctx.fillStyle = `rgba(186, 230, 253, ${alpha * 0.85})`;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + r * 0.18, r * 1.45, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x - r * 0.65, p.y, r * 0.65, 0, Math.PI * 2);
+        ctx.arc(p.x + r * 0.65, p.y, r * 0.6, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y - r * 0.22, r * 0.88, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // 遠景の山並み
+      ctx.fillStyle = '#475569';
+      const mountainShift = ((-yaw / (Math.PI * 2)) * boxW * 2.5) % boxW;
+      const mPeak = isWipe ? 36 : 85;
+      for (let m = -2; m <= 3; m++) {
+        const bx = boxX + m * (boxW * 0.55) + mountainShift;
+        ctx.beginPath();
+        ctx.moveTo(bx, horizonY + 5);
+        ctx.lineTo(bx + boxW * 0.275, horizonY - mPeak);
+        ctx.lineTo(bx + boxW * 0.55, horizonY + 5);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 地面
+      const groundGrad = ctx.createLinearGradient(0, horizonY, 0, boxY + boxH * 2.5);
+      groundGrad.addColorStop(0, '#22c55e');
+      groundGrad.addColorStop(0.35, '#16a34a');
+      groundGrad.addColorStop(1, '#052e16');
+      ctx.fillStyle = groundGrad;
+      ctx.fillRect(boxX - boxW * 0.5, horizonY, boxW * 2, boxH * 3);
+
+      // 地面グリッド
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
+      ctx.lineWidth = isWipe ? 1 : 2;
+      for (let g = 1; g <= 16; g++) {
+        const dist = g * 32 - ((rideIndex * 4.5) % 32);
+        if (dist > 2) {
+          const gy = horizonY + (camHeight * fov) / dist;
+          if (gy > horizonY && gy < boxY + boxH * 2) {
+            ctx.beginPath();
+            ctx.moveTo(boxX - boxW * 0.5, gy);
+            ctx.lineTo(boxX + boxW * 1.5, gy);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 熱気球
+      const visibleBalloons = [];
+      balloons3D.forEach(b => {
+        const bobY = b.y + Math.sin(now * 0.002 + b.phase) * 2.0;
+        const p = projectPoint(b.x, bobY, b.z);
+        if (p && p.depth < 1600) {
+          visibleBalloons.push({ b, p });
+        }
+      });
+      visibleBalloons.sort((a, b) => b.p.depth - a.p.depth);
+
+      visibleBalloons.forEach(({ b, p }) => {
+        const r = Math.max(3, 8.5 * p.scale);
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - r * 0.6, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = Math.max(1, r * 0.08);
+        ctx.stroke();
+      });
+
+      // 木・タワー
+      const visibleScenery = [];
+      sceneryObjects.forEach(obj => {
+        const base = projectPoint(obj.x, 0, obj.z);
+        const top = projectPoint(obj.x, obj.h, obj.z);
+        if (base && top && base.depth < 1500) {
+          visibleScenery.push({ obj, base, top });
+        }
+      });
+      visibleScenery.sort((a, b) => b.base.depth - a.base.depth);
+
+      visibleScenery.forEach(({ obj, base, top }) => {
+        const hPx = Math.max(2, base.y - top.y);
+        if (obj.type === 'tower') {
+          const wPx = Math.max(3, 7 * base.scale);
+          ctx.fillStyle = obj.color;
+          ctx.fillRect(base.x - wPx * 0.5, top.y, wPx, hPx);
+        } else {
+          ctx.fillStyle = obj.color;
+          ctx.beginPath();
+          ctx.moveTo(base.x, top.y);
+          ctx.lineTo(base.x - base.scale * 2.6, base.y);
+          ctx.lineTo(base.x + base.scale * 2.6, base.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      });
+
+      // 前方レール（実際の高さは cur.y 基準の相対差で正確に投影）
+      const LOOK_AHEAD = 220;
+      const projectedTrack = [];
+      for (let step = LOOK_AHEAD; step >= 4; step--) {
+        const sIdx = (idx + step) % SAMPLE_COUNT;
+        const pt = trackSamples[sIdx];
+        const dispY = pt.y + (camHeight - cur.y);
+        const pTrack = projectPoint(pt.x, dispY, pt.z);
+        const pGround = projectPoint(pt.x, 0, pt.z);
+        if (pTrack) {
+          projectedTrack.push({ step, sIdx, pTrack, pGround });
+        }
+      }
+
+      for (let i = 0; i < projectedTrack.length - 1; i++) {
+        const a = projectedTrack[i];
+        const b = projectedTrack[i + 1];
+
+        if (a.sIdx % 6 === 0 && a.pGround) {
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.8)';
+          ctx.lineWidth = Math.max(1, a.pTrack.scale * 0.42);
+          ctx.beginPath();
+          ctx.moveTo(a.pTrack.x, a.pTrack.y);
+          ctx.lineTo(a.pGround.x, a.pGround.y);
+          ctx.stroke();
+        }
+
+        const railHalfW_A = a.pTrack.scale * 0.85;
+        const railHalfW_B = b.pTrack.scale * 0.85;
+
+        if (a.sIdx % 45 === 0) {
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = Math.max(2, a.pTrack.scale * 0.5);
+          ctx.beginPath();
+          ctx.arc(a.pTrack.x, a.pTrack.y, railHalfW_A * 2.5, Math.PI, 0);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(2.5, a.pTrack.scale * 0.38);
+        ctx.beginPath();
+        ctx.moveTo(a.pTrack.x - railHalfW_A, a.pTrack.y);
+        ctx.lineTo(b.pTrack.x - railHalfW_B, b.pTrack.y);
+        ctx.moveTo(a.pTrack.x + railHalfW_A, a.pTrack.y);
+        ctx.lineTo(b.pTrack.x + railHalfW_B, b.pTrack.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#e11d48';
+        ctx.lineWidth = Math.max(1.5, a.pTrack.scale * 0.25);
+        ctx.beginPath();
+        ctx.moveTo(a.pTrack.x - railHalfW_A, a.pTrack.y);
+        ctx.lineTo(b.pTrack.x - railHalfW_B, b.pTrack.y);
+        ctx.moveTo(a.pTrack.x + railHalfW_A, a.pTrack.y);
+        ctx.lineTo(b.pTrack.x + railHalfW_B, b.pTrack.y);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+
+      // 高速時の風切り線
+      if (rideSpeed > 1.35) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(boxX, boxY, boxW, boxH);
+        ctx.clip();
+        const alpha = Math.min(0.6, (rideSpeed - 1.35) * 0.9);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+        ctx.lineWidth = isWipe ? 1.2 : 2;
+        for (let k = 0; k < 16; k++) {
+          const ang = (k / 16) * Math.PI * 2 + (rideIndex * 0.1);
+          const r1 = Math.min(boxW, boxH) * 0.35;
+          const r2 = Math.max(boxW, boxH) * 0.8;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+          ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // ワイプ時の枠線とラベル、全画面時の車体ノーズ＆ミニマップ
+      if (isWipe) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.fillRect(boxX, boxY, boxW, 20);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`🎥 乗車目線 (${Math.round(cur.y)}m)`, boxX + 6, boxY + 14);
+      } else {
+        const noseY = H - 125 - Math.sin(smoothPitch) * 38;
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.moveTo(W * 0.5 - 75, H);
+        ctx.lineTo(W * 0.5 - 45, noseY);
+        ctx.lineTo(W * 0.5 + 45, noseY);
+        ctx.lineTo(W * 0.5 + 75, H);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // 標高バー
+        const barX = 16;
+        const barY = 65;
+        const barH = 120;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+        ctx.fillRect(barX, barY, 14, barH);
+        ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+        ctx.strokeRect(barX, barY, 14, barH);
+        const fillH = Math.min(barH, (cur.y / MAX_HEIGHT) * barH);
+        ctx.fillStyle = cur.y > 70 ? '#f43f5e' : '#38bdf8';
+        ctx.fillRect(barX + 2, barY + barH - fillH, 10, fillH);
+
+        // ミニマップ
+        const mmSize = 84;
+        const mmX = W - mmSize - 14;
+        const mmY = 56;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+        ctx.fillRect(mmX, mmY, mmSize, mmSize);
+        ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+        ctx.strokeRect(mmX, mmY, mmSize, mmSize);
+
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        trackSamples.forEach((pt, i) => {
+          const mx = mmX + mmSize * 0.5 + pt.x * (mmSize * 0.42);
+          const my = mmY + mmSize * 0.5 + pt.z * (mmSize * 0.42);
+          if (i === 0) ctx.moveTo(mx, my); else ctx.lineTo(mx, my);
+        });
+        ctx.closePath();
+        ctx.stroke();
+
+        const curMx = mmX + mmSize * 0.5 + cur.x * (mmSize * 0.42);
+        const curMy = mmY + mmSize * 0.5 + cur.z * (mmSize * 0.42);
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath(); ctx.arc(curMx, curMy, 4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // 3Dフィギュア画面＋右上ワイプ描画
+    function drawFigure3D(now, state) {
+      const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.45, 30, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
       bgGrad.addColorStop(0, '#1e293b');
       bgGrad.addColorStop(0.6, '#0f172a');
       bgGrad.addColorStop(1, '#020617');
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
-      if (autoRotate3D && !isRotating3D) {
-        figYaw += 0.0055;
-      }
-
-      const tIdx = Math.floor(dioramaTrainIdx) % SAMPLE_COUNT;
-      const tNxt = (tIdx + 6) % SAMPLE_COUNT;
-      const dy = trackSamples[tNxt].y - trackSamples[tIdx].y;
-      dioramaTrainSpeed += -dy * 0.03;
-      dioramaTrainSpeed *= 0.992;
-      dioramaTrainSpeed = Math.max(0.7, Math.min(2.8, dioramaTrainSpeed));
-      dioramaTrainIdx = (dioramaTrainIdx + dioramaTrainSpeed) % SAMPLE_COUNT;
+      const { idx: tIdx, cur, dy } = state;
+      const kmh = Math.round(rideSpeed * 62);
+      const slopeLabel = dy > 0.35 ? '⬆️ 上昇' : (dy < -0.35 ? '⬇️ 急降下' : '➡️ 水平');
+      speedBadge.textContent = `${slopeLabel} | ${kmh} km/h | 標高 ${Math.round(cur.y)}m`;
 
       const baseScale = Math.min(W, H - 140) * 0.36 * figZoom;
       const centerX = W * 0.5;
-      const centerY = (H - 110) * 0.56;
+      const centerY = (H - 110) * 0.58;
 
       const cosY = Math.cos(figYaw);
       const sinY = Math.sin(figYaw);
@@ -797,20 +1160,21 @@
         });
       }
 
+      // ミニチュア車両（ワイプのカメラ位置と完全一致）
       for (let c = 0; c < 3; c++) {
-        const carIdx = (tIdx - c * 7 + SAMPLE_COUNT) % SAMPLE_COUNT;
+        const carIdx = (tIdx - c * 10 + SAMPLE_COUNT) % SAMPLE_COUNT;
         const cpt = trackSamples[carIdx];
         const cp = projectDiorama(cpt.x, cpt.y + 1.5, cpt.z);
         renderItems.push({
           depth: cp.depth - 0.02,
           draw: () => {
-            const rad = Math.max(4, 5.8 * cp.persp);
+            const rad = Math.max(4.5, 6.2 * cp.persp);
             ctx.fillStyle = c === 0 ? '#facc15' : '#f43f5e';
             ctx.beginPath();
             ctx.arc(cp.x, cp.y, rad, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.8;
+            ctx.lineWidth = 2;
             ctx.stroke();
           }
         });
@@ -819,353 +1183,11 @@
       renderItems.sort((a, b) => b.depth - a.depth);
       renderItems.forEach(item => item.draw());
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-      ctx.font = 'bold 12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('3D COASTER DIORAMA MODEL', W * 0.5, H - 172);
-    }
-
-    let rideIndex = 0;
-    let rideSpeed = 0.7;
-    let smoothPitch = 0;
-    let smoothRoll = 0;
-
-    function drawPOV(now) {
-      const idx = Math.floor(rideIndex) % SAMPLE_COUNT;
-      const nextIdx = (idx + 9) % SAMPLE_COUNT;
-      const prevIdx = (idx - 9 + SAMPLE_COUNT) % SAMPLE_COUNT;
-
-      const cur = trackSamples[idx];
-      const nxt = trackSamples[nextIdx];
-      const prv = trackSamples[prevIdx];
-
-      const dx = (nxt.x - cur.x) * WORLD_SCALE;
-      const dz = (nxt.z - cur.z) * WORLD_SCALE;
-      const horizDist = Math.max(0.01, Math.hypot(dx, dz));
-      const yaw = Math.atan2(dz, dx);
-
-      const dy = nxt.y - cur.y;
-      const rawPitch = Math.atan2(dy, horizDist) * 1.5;
-      const clampedPitch = Math.max(-0.75, Math.min(0.8, rawPitch));
-      smoothPitch += (clampedPitch - smoothPitch) * 0.14;
-
-      const prevYaw = Math.atan2(cur.z - prv.z, cur.x - prv.x);
-      let dYaw = yaw - prevYaw;
-      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      const targetRoll = Math.max(-0.42, Math.min(0.42, dYaw * 2.4));
-      smoothRoll += (targetRoll - smoothRoll) * 0.12;
-
-      rideSpeed += -dy * 0.016;
-      rideSpeed *= 0.994;
-      rideSpeed = Math.max(0.48, Math.min(1.95, rideSpeed));
-      rideIndex = (rideIndex + rideSpeed) % SAMPLE_COUNT;
-
-      const kmh = Math.round(rideSpeed * 62);
-      const slopeLabel = dy > 0.35 ? '⬆️ 上昇中' : (dy < -0.35 ? '⬇️ 降下中' : '➡️ 水平');
-      speedBadge.textContent = `${slopeLabel} | ${kmh} km/h | 標高 ${Math.round(cur.y)}m`;
-
-      const fov = Math.min(W, H) * 0.85;
-      const horizonY = H * 0.48 + Math.tan(smoothPitch) * fov;
-
-      const shakePower = rideSpeed > 1.45 ? (rideSpeed - 1.45) * 2.2 : 0;
-      const shakeX = (Math.random() - 0.5) * shakePower;
-      const shakeY = (Math.random() - 0.5) * shakePower;
-
-      ctx.save();
-      ctx.translate(W * 0.5 + shakeX, H * 0.5 + shakeY);
-      ctx.rotate(-smoothRoll);
-      ctx.translate(-W * 0.5, -H * 0.5);
-
-      const skyGrad = ctx.createLinearGradient(0, -H * 1.5, 0, Math.max(0, horizonY));
-      skyGrad.addColorStop(0, '#0c4a6e');
-      skyGrad.addColorStop(0.55, '#0284c7');
-      skyGrad.addColorStop(1, '#e0f2fe');
-      ctx.fillStyle = skyGrad;
-      ctx.fillRect(-W * 0.5, -H * 1.5, W * 2, H * 4);
-
-      const cosY = Math.cos(-yaw);
-      const sinY = Math.sin(-yaw);
-      const cosP = Math.cos(smoothPitch);
-      const sinP = Math.sin(smoothPitch);
-      const camHeight = cur.y + 2.8;
-
-      function projectPoint(wx, wy, wz) {
-        const rx = (wx - cur.x) * WORLD_SCALE;
-        const rz = (wz - cur.z) * WORLD_SCALE;
-        const ry = wy - camHeight;
-
-        const f1 = rx * cosY - rz * sinY;
-        const right = rx * sinY + rz * cosY;
-
-        const forward = f1 * cosP + ry * sinP;
-        const up = -f1 * sinP + ry * cosP;
-
-        if (forward <= 1.5) return null;
-        const scale = fov / forward;
-        return {
-          x: W * 0.5 + right * scale,
-          y: H * 0.48 - up * scale,
-          scale: scale,
-          depth: forward
-        };
+      // 右上に一人称POVワイプを描画
+      if (showWipe) {
+        const wr = getWipeRect();
+        renderPOVInBox(now, wr.x, wr.y, wr.w, wr.h, true, state);
       }
-
-      const visibleClouds = [];
-      clouds3D.forEach(c => {
-        c.x += c.drift;
-        if (c.x > 2.6) c.x = -2.6;
-        const p = projectPoint(c.x, c.y, c.z);
-        if (p && p.depth < 2200) {
-          visibleClouds.push({ c, p });
-        }
-      });
-      visibleClouds.sort((a, b) => b.p.depth - a.p.depth);
-
-      visibleClouds.forEach(({ c, p }) => {
-        const r = Math.max(6, c.radius * p.scale);
-        const alpha = Math.max(0.2, Math.min(0.92, 1 - p.depth / 2200));
-
-        ctx.fillStyle = `rgba(186, 230, 253, ${alpha * 0.85})`;
-        ctx.beginPath();
-        ctx.ellipse(p.x, p.y + r * 0.18, r * 1.45, r * 0.42, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-        ctx.beginPath();
-        ctx.arc(p.x - r * 0.65, p.y, r * 0.65, 0, Math.PI * 2);
-        ctx.arc(p.x + r * 0.65, p.y, r * 0.6, 0, Math.PI * 2);
-        ctx.arc(p.x, p.y - r * 0.22, r * 0.88, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      ctx.fillStyle = '#475569';
-      const mountainShift = ((-yaw / (Math.PI * 2)) * W * 2.5) % W;
-      for (let m = -2; m <= 3; m++) {
-        const bx = m * (W * 0.55) + mountainShift;
-        ctx.beginPath();
-        ctx.moveTo(bx, horizonY + 5);
-        ctx.lineTo(bx + W * 0.275, horizonY - 85);
-        ctx.lineTo(bx + W * 0.55, horizonY + 5);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H * 2.5);
-      groundGrad.addColorStop(0, '#22c55e');
-      groundGrad.addColorStop(0.35, '#16a34a');
-      groundGrad.addColorStop(1, '#052e16');
-      ctx.fillStyle = groundGrad;
-      ctx.fillRect(-W * 0.5, horizonY, W * 2, H * 3);
-
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
-      ctx.lineWidth = 2;
-      for (let g = 1; g <= 16; g++) {
-        const dist = g * 32 - ((rideIndex * 4.5) % 32);
-        if (dist > 2) {
-          const gy = horizonY + ((cur.y + 2) * fov) / dist;
-          if (gy > horizonY && gy < H * 2) {
-            ctx.beginPath();
-            ctx.moveTo(-W * 0.5, gy);
-            ctx.lineTo(W * 1.5, gy);
-            ctx.stroke();
-          }
-        }
-      }
-
-      const visibleBalloons = [];
-      balloons3D.forEach(b => {
-        const bobY = b.y + Math.sin(now * 0.002 + b.phase) * 2.0;
-        const p = projectPoint(b.x, bobY, b.z);
-        if (p && p.depth < 1600) {
-          visibleBalloons.push({ b, p });
-        }
-      });
-      visibleBalloons.sort((a, b) => b.p.depth - a.p.depth);
-
-      visibleBalloons.forEach(({ b, p }) => {
-        const r = Math.max(5, 8.5 * p.scale);
-        ctx.fillStyle = b.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y - r * 0.6, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = Math.max(1, r * 0.08);
-        ctx.stroke();
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(p.x - r * 0.35, p.y + r * 0.55, r * 0.7, r * 0.45);
-      });
-
-      const visibleScenery = [];
-      sceneryObjects.forEach(obj => {
-        const base = projectPoint(obj.x, 0, obj.z);
-        const top = projectPoint(obj.x, obj.h, obj.z);
-        if (base && top && base.depth < 1500) {
-          visibleScenery.push({ obj, base, top });
-        }
-      });
-      visibleScenery.sort((a, b) => b.base.depth - a.base.depth);
-
-      visibleScenery.forEach(({ obj, base, top }) => {
-        const hPx = Math.max(4, base.y - top.y);
-        if (obj.type === 'tower') {
-          const wPx = Math.max(5, 8 * base.scale);
-          ctx.fillStyle = obj.color;
-          ctx.fillRect(base.x - wPx * 0.5, top.y, wPx, hPx);
-          ctx.fillStyle = '#94a3b8';
-          ctx.fillRect(base.x - wPx * 0.5, top.y, wPx * 0.3, hPx);
-        } else {
-          ctx.fillStyle = '#78350f';
-          ctx.fillRect(base.x - base.scale * 0.5, base.y - hPx * 0.28, base.scale * 1.0, hPx * 0.28);
-          ctx.fillStyle = obj.color;
-          ctx.beginPath();
-          ctx.moveTo(base.x, top.y);
-          ctx.lineTo(base.x - base.scale * 3.2, base.y - hPx * 0.22);
-          ctx.lineTo(base.x + base.scale * 3.2, base.y - hPx * 0.22);
-          ctx.closePath();
-          ctx.fill();
-        }
-      });
-
-      const LOOK_AHEAD = 220;
-      const projectedTrack = [];
-      for (let step = LOOK_AHEAD; step >= 4; step--) {
-        const sIdx = (idx + step) % SAMPLE_COUNT;
-        const pt = trackSamples[sIdx];
-        const pTrack = projectPoint(pt.x, pt.y, pt.z);
-        const pGround = projectPoint(pt.x, 0, pt.z);
-        if (pTrack) {
-          projectedTrack.push({ step, sIdx, pTrack, pGround });
-        }
-      }
-
-      for (let i = 0; i < projectedTrack.length - 1; i++) {
-        const a = projectedTrack[i];
-        const b = projectedTrack[i + 1];
-
-        if (a.pGround && b.pGround) {
-          ctx.fillStyle = 'rgba(244, 63, 94, 0.13)';
-          ctx.beginPath();
-          ctx.moveTo(a.pTrack.x, a.pTrack.y);
-          ctx.lineTo(b.pTrack.x, b.pTrack.y);
-          ctx.lineTo(b.pGround.x, b.pGround.y);
-          ctx.lineTo(a.pGround.x, a.pGround.y);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        if (a.sIdx % 5 === 0 && a.pGround) {
-          ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
-          ctx.lineWidth = Math.max(1.5, a.pTrack.scale * 0.45);
-          ctx.beginPath();
-          ctx.moveTo(a.pTrack.x, a.pTrack.y);
-          ctx.lineTo(a.pGround.x, a.pGround.y);
-          ctx.stroke();
-        }
-
-        const railHalfW_A = a.pTrack.scale * 0.85;
-        const railHalfW_B = b.pTrack.scale * 0.85;
-
-        if (a.sIdx % 45 === 0) {
-          ctx.strokeStyle = '#facc15';
-          ctx.lineWidth = Math.max(3, a.pTrack.scale * 0.5);
-          ctx.beginPath();
-          ctx.arc(a.pTrack.x, a.pTrack.y, railHalfW_A * 2.5, Math.PI, 0);
-          ctx.stroke();
-        }
-
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = Math.max(2.5, a.pTrack.scale * 0.38);
-        ctx.beginPath();
-        ctx.moveTo(a.pTrack.x - railHalfW_A * 1.25, a.pTrack.y);
-        ctx.lineTo(a.pTrack.x + railHalfW_A * 1.25, a.pTrack.y);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(4, a.pTrack.scale * 0.38);
-        ctx.beginPath();
-        ctx.moveTo(a.pTrack.x - railHalfW_A, a.pTrack.y);
-        ctx.lineTo(b.pTrack.x - railHalfW_B, b.pTrack.y);
-        ctx.moveTo(a.pTrack.x + railHalfW_A, a.pTrack.y);
-        ctx.lineTo(b.pTrack.x + railHalfW_B, b.pTrack.y);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#e11d48';
-        ctx.lineWidth = Math.max(2.5, a.pTrack.scale * 0.25);
-        ctx.beginPath();
-        ctx.moveTo(a.pTrack.x - railHalfW_A, a.pTrack.y);
-        ctx.lineTo(b.pTrack.x - railHalfW_B, b.pTrack.y);
-        ctx.moveTo(a.pTrack.x + railHalfW_A, a.pTrack.y);
-        ctx.lineTo(b.pTrack.x + railHalfW_B, b.pTrack.y);
-        ctx.stroke();
-      }
-
-      ctx.restore();
-
-      if (rideSpeed > 1.35) {
-        const alpha = Math.min(0.65, (rideSpeed - 1.35) * 0.95);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
-        ctx.lineWidth = 2;
-        for (let k = 0; k < 18; k++) {
-          const ang = (k / 18) * Math.PI * 2 + (rideIndex * 0.1);
-          const r1 = Math.min(W, H) * 0.35;
-          const r2 = Math.max(W, H) * 0.8;
-          ctx.beginPath();
-          ctx.moveTo(W * 0.5 + Math.cos(ang) * r1, H * 0.45 + Math.sin(ang) * r1);
-          ctx.lineTo(W * 0.5 + Math.cos(ang) * r2, H * 0.45 + Math.sin(ang) * r2);
-          ctx.stroke();
-        }
-      }
-
-      const noseY = H - 125 - Math.sin(smoothPitch) * 38;
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.moveTo(W * 0.5 - 75, H);
-      ctx.lineTo(W * 0.5 - 45, noseY);
-      ctx.lineTo(W * 0.5 + 45, noseY);
-      ctx.lineTo(W * 0.5 + 75, H);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#f43f5e';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      const barX = 16;
-      const barY = 65;
-      const barH = 120;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
-      ctx.fillRect(barX, barY, 14, barH);
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-      ctx.strokeRect(barX, barY, 14, barH);
-      const fillH = Math.min(barH, (cur.y / MAX_HEIGHT) * barH);
-      ctx.fillStyle = cur.y > 70 ? '#f43f5e' : '#38bdf8';
-      ctx.fillRect(barX + 2, barY + barH - fillH, 10, fillH);
-
-      const mmSize = 84;
-      const mmX = W - mmSize - 14;
-      const mmY = 56;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
-      ctx.fillRect(mmX, mmY, mmSize, mmSize);
-      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-      ctx.strokeRect(mmX, mmY, mmSize, mmSize);
-
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      trackSamples.forEach((pt, i) => {
-        const mx = mmX + mmSize * 0.5 + pt.x * (mmSize * 0.42);
-        const my = mmY + mmSize * 0.5 + pt.z * (mmSize * 0.42);
-        if (i === 0) ctx.moveTo(mx, my); else ctx.lineTo(mx, my);
-      });
-      ctx.closePath();
-      ctx.stroke();
-
-      const curMx = mmX + mmSize * 0.5 + cur.x * (mmSize * 0.42);
-      const curMy = mmY + mmSize * 0.5 + cur.z * (mmSize * 0.42);
-      ctx.fillStyle = '#f43f5e';
-      ctx.beginPath(); ctx.arc(curMx, curMy, 4, 0, Math.PI * 2); ctx.fill();
-
-      return { rideSpeed, dy };
     }
 
     let lastTime = performance.now();
@@ -1177,11 +1199,16 @@
         drawEditor();
         updateSound(0, 0, dt);
       } else if (currentMode === 'view3d') {
-        drawFigure3D();
-        updateSound(0, 0, dt);
+        const state = stepRidePhysics();
+        drawFigure3D(now, state);
+        updateSound(rideSpeed, state.dy, dt);
       } else if (currentMode === 'ride') {
-        const state = drawPOV(now);
-        updateSound(state.rideSpeed, state.dy, dt);
+        const state = stepRidePhysics();
+        const kmh = Math.round(rideSpeed * 62);
+        const slopeLabel = state.dy > 0.35 ? '⬆️ 上昇中' : (state.dy < -0.35 ? '⬇️ 降下中' : '➡️ 水平');
+        speedBadge.textContent = `${slopeLabel} | ${kmh} km/h | 標高 ${Math.round(state.cur.y)}m`;
+        renderPOVInBox(now, 0, 0, W, H, false, state);
+        updateSound(rideSpeed, state.dy, dt);
       }
       requestAnimationFrame(loop);
     }
@@ -1191,6 +1218,7 @@
   </script>
 </body>
 </html>
+
 
 
 
