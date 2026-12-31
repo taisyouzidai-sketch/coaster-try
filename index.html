@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Coaster Route & POV</title>
+  <title>Coaster Route & POV + Sound</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body { overflow: hidden; background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; touch-action: none; }
@@ -12,22 +12,22 @@
     #header {
       position: fixed; top: 12px; left: 12px; right: 12px;
       display: flex; justify-content: space-between; align-items: center;
-      pointer-events: none; z-index: 10;
+      pointer-events: none; z-index: 10; gap: 8px;
     }
     .badge {
-      background: rgba(15, 23, 42, 0.82); color: #fff;
-      padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 700;
-      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(15, 23, 42, 0.85); color: #fff;
+      padding: 8px 13px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      border: 1px solid rgba(255,255,255,0.22);
     }
 
     #controls {
       position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
       width: min(94vw, 480px);
-      background: rgba(15, 23, 42, 0.88); color: #fff;
+      background: rgba(15, 23, 42, 0.9); color: #fff;
       padding: 12px 14px; border-radius: 18px;
       border: 1px solid rgba(255,255,255,0.2);
       display: flex; flex-direction: column; gap: 10px; z-index: 10;
-      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      box-shadow: 0 10px 25px rgba(0,0,0,0.55);
     }
     .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
     button {
@@ -40,6 +40,7 @@
     #btn-add { background: #334155; }
     #btn-del { background: #334155; }
     #btn-reset { background: #1e293b; flex: 0.65; font-size: 12px; }
+    #btn-mute { background: #334155; flex: 0.45; font-size: 13px; }
 
     .slider-box {
       display: flex; align-items: center; gap: 10px; font-size: 13px;
@@ -51,7 +52,7 @@
 </head>
 <body>
   <div id="header">
-    <div class="badge" id="mode-badge">🗺️ 路線デザイン（真上マップ）</div>
+    <div class="badge" id="mode-badge">🗺️ 路線デザイン</div>
     <div class="badge" id="speed-badge">高さ: 15m</div>
   </div>
 
@@ -61,11 +62,12 @@
     <div id="hint">丸い点をドラッグして形を作成 / スライダーで高低差をつける</div>
     <div class="slider-box" id="height-control">
       <span>選択中の高さ</span>
-      <input type="range" id="height-slider" min="2" max="60" step="1" value="15" />
+      <input type="range" id="height-slider" min="2" max="65" step="1" value="15" />
       <span id="height-val">15m</span>
     </div>
     <div class="row">
-      <button id="btn-ride">🎢 景色を見る (POV)</button>
+      <button id="btn-ride">🎢 乗る (音あり)</button>
+      <button id="btn-mute">🔊 ON</button>
       <button id="btn-add">＋ 点追加</button>
       <button id="btn-del">－ 点削除</button>
       <button id="btn-reset">初期化</button>
@@ -85,6 +87,142 @@
     window.addEventListener('resize', resize);
     resize();
 
+    // ==========================================
+    // 1. Web Audio API によるリアル走行音エンジン
+    // ==========================================
+    let audioCtx = null;
+    let isMuted = false;
+    let windGain = null;
+    let windFilter = null;
+    let rumbleGain = null;
+    let rumbleOsc = null;
+    let chainTimer = 0;
+    let clackTimer = 0;
+
+    function initAudio() {
+      if (audioCtx) {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return;
+      }
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContext();
+
+      // 風切り音（ホワイトノイズ + バンドパスフィルタ）
+      const bufferSize = audioCtx.sampleRate * 2;
+      const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        output[i] = Math.random() * 2 - 1;
+      }
+      const whiteNoise = audioCtx.createBufferSource();
+      whiteNoise.buffer = noiseBuffer;
+      whiteNoise.loop = true;
+
+      windFilter = audioCtx.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.value = 350;
+      windFilter.Q.value = 1.2;
+
+      windGain = audioCtx.createGain();
+      windGain.gain.value = 0;
+
+      whiteNoise.connect(windFilter);
+      windFilter.connect(windGain);
+      windGain.connect(audioCtx.destination);
+      whiteNoise.start(0);
+
+      // レールの低いゴロゴロ音
+      rumbleOsc = audioCtx.createOscillator();
+      rumbleOsc.type = 'sawtooth';
+      rumbleOsc.frequency.value = 48;
+
+      const rumbleFilter = audioCtx.createBiquadFilter();
+      rumbleFilter.type = 'lowpass';
+      rumbleFilter.frequency.value = 130;
+
+      rumbleGain = audioCtx.createGain();
+      rumbleGain.gain.value = 0;
+
+      rumbleOsc.connect(rumbleFilter);
+      rumbleFilter.connect(rumbleGain);
+      rumbleGain.connect(audioCtx.destination);
+      rumbleOsc.start(0);
+    }
+
+    // チェーン巻き上げの「カチッ」音（上り坂用）
+    function playChainClick() {
+      if (!audioCtx || isMuted) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.035);
+      g.gain.setValueAtTime(0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.045);
+    }
+
+    // レールの継ぎ目「ガタン」音
+    function playTrackClack(intensity) {
+      if (!audioCtx || isMuted) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(110 + intensity * 40, now);
+      osc.frequency.exponentialRampToValueAtTime(38, now + 0.06);
+      g.gain.setValueAtTime(Math.min(0.18, 0.05 + intensity * 0.08), now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.075);
+    }
+
+    function updateSound(speed, dy, dt) {
+      if (!audioCtx) return;
+      if (isMuted || !isRiding) {
+        if (windGain) windGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
+        if (rumbleGain) rumbleGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
+        return;
+      }
+
+      const now = audioCtx.currentTime;
+      const speedRatio = Math.max(0, Math.min(1, (speed - 0.4) / 2.4));
+
+      // 風切り音（急降下・高速になるほど「ゴーッ」と大きく高くなる）
+      const targetWind = Math.pow(speedRatio, 1.5) * 0.38 + (dy < -0.5 ? 0.12 : 0);
+      windGain.gain.setTargetAtTime(Math.min(0.48, targetWind), now, 0.06);
+      windFilter.frequency.setTargetAtTime(220 + speedRatio * 950, now, 0.08);
+
+      // ゴロゴロ走行音
+      rumbleGain.gain.setTargetAtTime(0.04 + speedRatio * 0.11, now, 0.06);
+      rumbleOsc.frequency.setTargetAtTime(38 + speedRatio * 55, now, 0.06);
+
+      // 上り坂（dy > 0.25）ならチェーン巻き上げ音
+      if (dy > 0.25 && speed < 1.1) {
+        chainTimer += dt * (4 + speed * 4);
+        if (chainTimer >= 1) {
+          chainTimer = 0;
+          playChainClick();
+        }
+      }
+
+      // レール継ぎ目のガタンゴトン音
+      clackTimer += dt * (1.5 + speedRatio * 8.5);
+      if (clackTimer >= 1) {
+        clackTimer = 0;
+        playTrackClack(speedRatio);
+      }
+    }
+
+    // ==========================================
+    // 2. コースデータ・景色オブジェクト初期化
+    // ==========================================
     let nodes = [];
     let selectedIdx = 0;
     let draggingIdx = -1;
@@ -94,39 +232,53 @@
     const SAMPLE_COUNT = 360;
     let sceneryObjects = [];
     let clouds3D = [];
+    let balloons3D = [];
 
     function initData() {
       nodes = [
-        { x: 0.0,   z: 0.60,  y: 5 },
-        { x: 0.55,  z: 0.40,  y: 56 },
-        { x: 0.65,  z: -0.35, y: 4 },
-        { x: 0.05,  z: -0.65, y: 42 },
-        { x: -0.60, z: -0.40, y: 5 },
-        { x: -0.55, z: 0.35,  y: 26 }
+        { x: 0.0,   z: 0.62,  y: 5 },
+        { x: 0.56,  z: 0.42,  y: 62 }, // 超急上昇！
+        { x: 0.66,  z: -0.35, y: 3 },  // 真下へ急降下！
+        { x: 0.05,  z: -0.66, y: 46 }, // 第2のピーク
+        { x: -0.62, z: -0.38, y: 4 },  // 谷底ダイブ
+        { x: -0.54, z: 0.36,  y: 28 }
       ];
       selectedIdx = 0;
 
-      // 地面の木やタワー
+      // 地面の木・高層ビル
       sceneryObjects = [];
-      for (let i = 0; i < 110; i++) {
+      for (let i = 0; i < 120; i++) {
         sceneryObjects.push({
           x: (Math.random() - 0.5) * 3.4,
           z: (Math.random() - 0.5) * 3.4,
           type: i % 5 === 0 ? 'tower' : 'tree',
-          h: i % 5 === 0 ? 30 + Math.random() * 45 : 7 + Math.random() * 7,
+          h: i % 5 === 0 ? 28 + Math.random() * 48 : 7 + Math.random() * 7,
           color: i % 5 === 0 ? '#475569' : (i % 2 === 0 ? '#15803d' : '#166534')
         });
       }
 
-      // 3D空間の高度（y: 65m〜150m）に浮かぶ立体雲
+      // 高空の雲（70m〜150m）
       clouds3D = [];
-      for (let i = 0; i < 45; i++) {
+      for (let i = 0; i < 42; i++) {
         clouds3D.push({
           x: (Math.random() - 0.5) * 5.0,
           z: (Math.random() - 0.5) * 5.0,
-          y: 65 + Math.random() * 85,
-          radius: 14 + Math.random() * 18,
+          y: 70 + Math.random() * 80,
+          radius: 15 + Math.random() * 18,
           drift: (Math.random() - 0.5) * 0.0004
+        });
+      }
+
+      // 中高度（18m〜52m）に浮かぶ熱気球（高さ通過の基準点！）
+      balloons3D = [];
+      const balloonColors = ['#f43f5e', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899'];
+      for (let i = 0; i < 16; i++) {
+        balloons3D.push({
+          x: (Math.random() - 0.5) * 2.4,
+          z: (Math.random() - 0.5) * 2.4,
+          y: 18 + (i % 4) * 11,
+          color: balloonColors[i % balloonColors.length],
+          phase: Math.random() * Math.PI * 2
         });
       }
 
@@ -166,11 +318,14 @@
       }
     }
 
-    // --- UI ---
+    // ==========================================
+    // 3. UI操作
+    // ==========================================
     const slider = document.getElementById('height-slider');
     const heightVal = document.getElementById('height-val');
     const heightControl = document.getElementById('height-control');
     const btnRide = document.getElementById('btn-ride');
+    const btnMute = document.getElementById('btn-mute');
     const btnAdd = document.getElementById('btn-add');
     const btnDel = document.getElementById('btn-del');
     const btnReset = document.getElementById('btn-reset');
@@ -189,6 +344,12 @@
       nodes[selectedIdx].y = Number(e.target.value);
       updateSliderUI();
       rebuildTrack();
+    });
+
+    btnMute.addEventListener('click', () => {
+      initAudio();
+      isMuted = !isMuted;
+      btnMute.textContent = isMuted ? '🔇 OFF' : '🔊 ON';
     });
 
     btnAdd.addEventListener('click', () => {
@@ -273,12 +434,16 @@
       draggingIdx = -1;
     });
 
+    // ==========================================
+    // 4. 走行モード切り替え
+    // ==========================================
     let rideIndex = 0;
     let rideSpeed = 0.8;
     let smoothPitch = 0;
     let smoothRoll = 0;
 
     function toggleRide() {
+      initAudio(); // ユーザーのタップ操作と同時に音声を解放
       isRiding = !isRiding;
       heightControl.style.display = isRiding ? 'none' : 'flex';
       btnAdd.style.display = isRiding ? 'none' : 'block';
@@ -286,23 +451,26 @@
 
       if (isRiding) {
         rideIndex = 0;
-        rideSpeed = 0.7;
+        rideSpeed = 0.75;
         smoothPitch = 0;
         smoothRoll = 0;
-        btnRide.textContent = '⏹ 降りる（路線編集へ）';
+        btnRide.textContent = '⏹ 降りる（編集へ）';
         btnRide.classList.add('riding');
-        modeBadge.textContent = '🎢 走行中（一人称景色）';
-        hint.textContent = '雲との距離と地面の傾きで上下の高低差が体感できます！';
+        modeBadge.textContent = '🎢 走行中';
+        hint.textContent = '気球とゲートを通過して高度変化を体感！音量を上げてお楽しみください';
       } else {
-        btnRide.textContent = '🎢 景色を見る (POV)';
+        btnRide.textContent = '🎢 乗る (音あり)';
         btnRide.classList.remove('riding');
-        modeBadge.textContent = '🗺️ 路線デザイン（真上マップ）';
+        modeBadge.textContent = '🗺️ 路線デザイン';
         hint.textContent = '丸い点をドラッグして形を作成 / スライダーで高低差をつける';
         updateSliderUI();
       }
     }
     btnRide.addEventListener('click', toggleRide);
 
+    // ==========================================
+    // 5. 編集画面描画
+    // ==========================================
     function drawEditor() {
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, W, H);
@@ -325,7 +493,7 @@
         const s1 = toScreen(p1.x, p1.z);
         const s2 = toScreen(p2.x, p2.z);
 
-        const hRatio = Math.min(1, p1.y / 60);
+        const hRatio = Math.min(1, p1.y / 65);
         const r = Math.round(56 + hRatio * 190);
         const g = Math.round(189 - hRatio * 130);
         const b = Math.round(248 - hRatio * 180);
@@ -370,10 +538,13 @@
       });
     }
 
-    function drawPOV() {
+    // ==========================================
+    // 6. 一人称POV描画（急降下強調＋中高度オブジェクト）
+    // ==========================================
+    function drawPOV(now) {
       const idx = Math.floor(rideIndex) % SAMPLE_COUNT;
-      const nextIdx = (idx + 4) % SAMPLE_COUNT;
-      const prevIdx = (idx - 4 + SAMPLE_COUNT) % SAMPLE_COUNT;
+      const nextIdx = (idx + 5) % SAMPLE_COUNT;
+      const prevIdx = (idx - 5 + SAMPLE_COUNT) % SAMPLE_COUNT;
 
       const cur = trackSamples[idx];
       const nxt = trackSamples[nextIdx];
@@ -386,47 +557,55 @@
       const horizDist = Math.max(0.01, Math.hypot(dx, dz));
       const yaw = Math.atan2(dz, dx);
 
+      // 坂の傾きを強くカメラに反映（急降下時は視線が真下へ向く）
       const dy = nxt.y - cur.y;
-      const rawPitch = Math.atan2(dy, horizDist) * 1.45;
-      smoothPitch += (rawPitch - smoothPitch) * 0.16;
+      const rawPitch = Math.atan2(dy, horizDist) * 2.1;
+      const clampedPitch = Math.max(-1.05, Math.min(1.05, rawPitch));
+      smoothPitch += (clampedPitch - smoothPitch) * 0.18;
 
       const prevYaw = Math.atan2(cur.z - prv.z, cur.x - prv.x);
       let dYaw = yaw - prevYaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      const targetRoll = Math.max(-0.45, Math.min(0.45, dYaw * 2.5));
+      const targetRoll = Math.max(-0.48, Math.min(0.48, dYaw * 2.6));
       smoothRoll += (targetRoll - smoothRoll) * 0.14;
 
-      rideSpeed += -dy * 0.045;
-      rideSpeed = Math.max(0.42, Math.min(2.8, rideSpeed));
+      // 物理速度更新（急降下で爆発的に加速）
+      rideSpeed += -dy * 0.055;
+      rideSpeed = Math.max(0.42, Math.min(3.1, rideSpeed));
       rideIndex = (rideIndex + rideSpeed) % SAMPLE_COUNT;
 
-      const kmh = Math.round(rideSpeed * 60);
+      const kmh = Math.round(rideSpeed * 62);
       const slopeLabel = dy > 0.35 ? '⬆️ 上昇中' : (dy < -0.35 ? '⬇️ 急降下！' : '➡️ 水平');
       speedBadge.textContent = `${slopeLabel} | ${kmh} km/h | 標高 ${Math.round(cur.y)}m`;
 
       const fov = Math.min(W, H) * 0.85;
       const horizonY = H * 0.48 + Math.tan(smoothPitch) * fov;
 
+      // 高速落下時の小刻みなG振動
+      const shakePower = rideSpeed > 1.7 ? (rideSpeed - 1.7) * 2.8 : 0;
+      const shakeX = (Math.random() - 0.5) * shakePower;
+      const shakeY = (Math.random() - 0.5) * shakePower;
+
       ctx.save();
-      ctx.translate(W * 0.5, H * 0.5);
+      ctx.translate(W * 0.5 + shakeX, H * 0.5 + shakeY);
       ctx.rotate(-smoothRoll);
       ctx.translate(-W * 0.5, -H * 0.5);
 
-      // 空のグラデーション（高度が上がるほど濃い青空になる）
-      const skyGrad = ctx.createLinearGradient(0, -H, 0, Math.max(0, horizonY));
+      // 空
+      const skyGrad = ctx.createLinearGradient(0, -H * 1.5, 0, Math.max(0, horizonY));
       skyGrad.addColorStop(0, '#0c4a6e');
       skyGrad.addColorStop(0.55, '#0284c7');
       skyGrad.addColorStop(1, '#e0f2fe');
       ctx.fillStyle = skyGrad;
-      ctx.fillRect(-W * 0.5, -H, W * 2, H * 3);
+      ctx.fillRect(-W * 0.5, -H * 1.5, W * 2, H * 4);
 
-      // 3D投影関数（ヨー＋ピッチ反映）
+      // 3D投影関数
       const cosY = Math.cos(-yaw);
       const sinY = Math.sin(-yaw);
       const cosP = Math.cos(smoothPitch);
       const sinP = Math.sin(smoothPitch);
-      const camHeight = cur.y + 2.4;
+      const camHeight = cur.y + 2.5;
 
       function projectPoint(wx, wy, wz) {
         const rx = (wx - cur.x) * camWorldScale;
@@ -449,7 +628,7 @@
         };
       }
 
-      // --- 3D空間に浮かぶ立体雲の描画（上昇・下降の強力な基準点になる） ---
+      // 3D雲（高度70m〜150m）
       const visibleClouds = [];
       clouds3D.forEach(c => {
         c.x += c.drift;
@@ -465,13 +644,11 @@
         const r = Math.max(6, c.radius * p.scale);
         const alpha = Math.max(0.2, Math.min(0.92, 1 - p.depth / 1100));
 
-        // 雲の底の影（立体感を出して下から見上げた感・上から見下ろした感を強調）
         ctx.fillStyle = `rgba(186, 230, 253, ${alpha * 0.85})`;
         ctx.beginPath();
         ctx.ellipse(p.x, p.y + r * 0.18, r * 1.45, r * 0.42, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // 雲の本体（もくもくした3つの塊）
         ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
         ctx.beginPath();
         ctx.arc(p.x - r * 0.65, p.y, r * 0.65, 0, Math.PI * 2);
@@ -494,21 +671,21 @@
       }
 
       // 地面
-      const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H * 2);
+      const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H * 2.5);
       groundGrad.addColorStop(0, '#22c55e');
       groundGrad.addColorStop(0.35, '#16a34a');
-      groundGrad.addColorStop(1, '#14532d');
+      groundGrad.addColorStop(1, '#052e16');
       ctx.fillStyle = groundGrad;
-      ctx.fillRect(-W * 0.5, horizonY, W * 2, H * 2.5);
+      ctx.fillRect(-W * 0.5, horizonY, W * 2, H * 3);
 
-      // 地面の遠近グリッド（高さが低いほど流れが速く、高いほど遠く小さく見える）
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-      ctx.lineWidth = 1.5;
-      for (let g = 1; g <= 12; g++) {
-        const dist = g * 26 - ((rideIndex * 4) % 26);
+      // 地面の遠近グリッド線（急降下時に地面が迫る感覚を強調）
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 2;
+      for (let g = 1; g <= 14; g++) {
+        const dist = g * 24 - ((rideIndex * 4.5) % 24);
         if (dist > 2) {
           const gy = horizonY + ((cur.y + 2) * fov) / dist;
-          if (gy > horizonY && gy < H * 1.5) {
+          if (gy > horizonY && gy < H * 2) {
             ctx.beginPath();
             ctx.moveTo(-W * 0.5, gy);
             ctx.lineTo(W * 1.5, gy);
@@ -517,12 +694,38 @@
         }
       }
 
-      // 周囲の木・タワーを描画（奥から手前へ）
+      // 中高度の熱気球（高さ18m〜52m：上から下へ落ちるときに視界を横切る！）
+      const visibleBalloons = [];
+      balloons3D.forEach(b => {
+        const bobY = b.y + Math.sin(now * 0.002 + b.phase) * 1.5;
+        const p = projectPoint(b.x, bobY, b.z);
+        if (p && p.depth < 850) {
+          visibleBalloons.push({ b, p });
+        }
+      });
+      visibleBalloons.sort((a, b) => b.p.depth - a.p.depth);
+
+      visibleBalloons.forEach(({ b, p }) => {
+        const r = Math.max(5, 6.5 * p.scale);
+        // 気球の球体
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - r * 0.6, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = Math.max(1, r * 0.08);
+        ctx.stroke();
+        // ゴンドラ（カゴ）
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(p.x - r * 0.35, p.y + r * 0.55, r * 0.7, r * 0.45);
+      });
+
+      // 地面の木・タワー
       const visibleScenery = [];
       sceneryObjects.forEach(obj => {
         const base = projectPoint(obj.x, 0, obj.z);
         const top = projectPoint(obj.x, obj.h, obj.z);
-        if (base && top && base.depth < 700) {
+        if (base && top && base.depth < 720) {
           visibleScenery.push({ obj, base, top });
         }
       });
@@ -549,10 +752,10 @@
         }
       });
 
-      // 前方のレール・高さカーテン・支柱を奥から手前へ描画
+      // 前方のレール・アーチゲート・支柱（手前数歩分は視界を塞がないようスキップ）
       const LOOK_AHEAD = 85;
       const projectedTrack = [];
-      for (let step = LOOK_AHEAD; step >= 1; step--) {
+      for (let step = LOOK_AHEAD; step >= 3; step--) {
         const sIdx = (idx + step) % SAMPLE_COUNT;
         const pt = trackSamples[sIdx];
         const pTrack = projectPoint(pt.x, pt.y, pt.z);
@@ -589,6 +792,16 @@
         const railHalfW_A = a.pTrack.scale * 0.75;
         const railHalfW_B = b.pTrack.scale * 0.75;
 
+        // 一定間隔のアーチゲート（くぐり抜けることで落下速度を実感！）
+        if (a.sIdx % 24 === 0) {
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = Math.max(3, a.pTrack.scale * 0.45);
+          ctx.beginPath();
+          ctx.arc(a.pTrack.x, a.pTrack.y, railHalfW_A * 2.4, Math.PI, 0);
+          ctx.stroke();
+        }
+
+        // 枕木
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = Math.max(2.5, a.pTrack.scale * 0.35);
         ctx.beginPath();
@@ -596,6 +809,7 @@
         ctx.lineTo(a.pTrack.x + railHalfW_A * 1.25, a.pTrack.y);
         ctx.stroke();
 
+        // レール
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = Math.max(4, a.pTrack.scale * 0.36);
         ctx.beginPath();
@@ -619,13 +833,13 @@
 
       // 急降下・高速時のスピード風切り線
       if (rideSpeed > 1.35) {
-        const alpha = Math.min(0.65, (rideSpeed - 1.35) * 0.5);
+        const alpha = Math.min(0.75, (rideSpeed - 1.35) * 0.55);
         ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
-        ctx.lineWidth = 2;
-        for (let k = 0; k < 16; k++) {
-          const ang = (k / 16) * Math.PI * 2 + (rideIndex * 0.1);
-          const r1 = Math.min(W, H) * 0.36;
-          const r2 = Math.max(W, H) * 0.75;
+        ctx.lineWidth = 2.5;
+        for (let k = 0; k < 20; k++) {
+          const ang = (k / 20) * Math.PI * 2 + (rideIndex * 0.12);
+          const r1 = Math.min(W, H) * 0.32;
+          const r2 = Math.max(W, H) * 0.8;
           ctx.beginPath();
           ctx.moveTo(W * 0.5 + Math.cos(ang) * r1, H * 0.45 + Math.sin(ang) * r1);
           ctx.lineTo(W * 0.5 + Math.cos(ang) * r2, H * 0.45 + Math.sin(ang) * r2);
@@ -633,8 +847,8 @@
         }
       }
 
-      // 画面下部のコースター車体フロント（ノーズ）
-      const noseY = H - 108 - Math.sin(smoothPitch) * 35;
+      // コースター車体フロント（下向き時はノーズが下に下がり、地面が広く見える）
+      const noseY = H - 105 - Math.sin(smoothPitch) * 42;
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
       ctx.moveTo(W * 0.5 - 75, H);
@@ -655,8 +869,8 @@
       ctx.fillRect(barX, barY, 14, barH);
       ctx.strokeStyle = 'rgba(255,255,255,0.3)';
       ctx.strokeRect(barX, barY, 14, barH);
-      const fillH = Math.min(barH, (cur.y / 60) * barH);
-      ctx.fillStyle = cur.y > 35 ? '#f43f5e' : '#38bdf8';
+      const fillH = Math.min(barH, (cur.y / 65) * barH);
+      ctx.fillStyle = cur.y > 38 ? '#f43f5e' : '#38bdf8';
       ctx.fillRect(barX + 2, barY + barH - fillH, 10, fillH);
 
       // 右上：ミニマップ
@@ -683,22 +897,34 @@
       const curMy = mmY + mmSize * 0.5 + cur.z * (mmSize * 0.42);
       ctx.fillStyle = '#f43f5e';
       ctx.beginPath(); ctx.arc(curMx, curMy, 4, 0, Math.PI * 2); ctx.fill();
+
+      return { rideSpeed, dy };
     }
 
-    function loop() {
+    // ==========================================
+    // 7. メインループ
+    // ==========================================
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
       if (isRiding) {
-        drawPOV();
+        const state = drawPOV(now);
+        updateSound(state.rideSpeed, state.dy, dt);
       } else {
         drawEditor();
+        updateSound(0, 0, dt);
       }
       requestAnimationFrame(loop);
     }
 
     initData();
-    loop();
+    requestAnimationFrame(loop);
   </script>
 </body>
 </html>
+
 
 
 
