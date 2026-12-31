@@ -15,7 +15,7 @@
       pointer-events: none; z-index: 10;
     }
     .badge {
-      background: rgba(15, 23, 42, 0.8); color: #fff;
+      background: rgba(15, 23, 42, 0.82); color: #fff;
       padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 700;
       border: 1px solid rgba(255,255,255,0.2);
     }
@@ -58,10 +58,10 @@
   <canvas id="canvas"></canvas>
 
   <div id="controls">
-    <div id="hint">丸い点を指やマウスでドラッグして形を作成 / スライダーで高さ設定</div>
+    <div id="hint">丸い点をドラッグして形を作成 / スライダーで高低差をつける</div>
     <div class="slider-box" id="height-control">
       <span>選択中の高さ</span>
-      <input type="range" id="height-slider" min="2" max="50" step="1" value="15" />
+      <input type="range" id="height-slider" min="2" max="60" step="1" value="15" />
       <span id="height-val">15m</span>
     </div>
     <div class="row">
@@ -85,45 +85,55 @@
     window.addEventListener('resize', resize);
     resize();
 
-    // --- 制御点（正規化座標 -1.0 ~ 1.0 と 高さ y） ---
     let nodes = [];
     let selectedIdx = 0;
     let draggingIdx = -1;
     let isRiding = false;
 
-    // 滑らかなレール分割点リスト
     let trackSamples = [];
-    const SAMPLE_COUNT = 300;
-
-    // 景色のオブジェクト（木やビル）
+    const SAMPLE_COUNT = 360;
     let sceneryObjects = [];
+    let clouds3D = [];
 
     function initData() {
       nodes = [
-        { x: 0.0,  z: 0.55,  y: 8 },
-        { x: 0.55, z: 0.35,  y: 42 },
-        { x: 0.60, z: -0.45, y: 6 },
-        { x: 0.0,  z: -0.60, y: 30 },
-        { x: -0.60,z: -0.35, y: 5 },
-        { x: -0.50,z: 0.35,  y: 20 }
+        { x: 0.0,   z: 0.60,  y: 5 },
+        { x: 0.55,  z: 0.40,  y: 56 },
+        { x: 0.65,  z: -0.35, y: 4 },
+        { x: 0.05,  z: -0.65, y: 42 },
+        { x: -0.60, z: -0.40, y: 5 },
+        { x: -0.55, z: 0.35,  y: 26 }
       ];
       selectedIdx = 0;
 
+      // 地面の木やタワー
       sceneryObjects = [];
-      for (let i = 0; i < 80; i++) {
+      for (let i = 0; i < 110; i++) {
         sceneryObjects.push({
-          x: (Math.random() - 0.5) * 3.2,
-          z: (Math.random() - 0.5) * 3.2,
-          type: i % 4 === 0 ? 'tower' : 'tree',
-          h: i % 4 === 0 ? 25 + Math.random() * 35 : 6 + Math.random() * 6,
-          color: i % 4 === 0 ? '#64748b' : (i % 2 === 0 ? '#15803d' : '#166534')
+          x: (Math.random() - 0.5) * 3.4,
+          z: (Math.random() - 0.5) * 3.4,
+          type: i % 5 === 0 ? 'tower' : 'tree',
+          h: i % 5 === 0 ? 30 + Math.random() * 45 : 7 + Math.random() * 7,
+          color: i % 5 === 0 ? '#475569' : (i % 2 === 0 ? '#15803d' : '#166534')
         });
       }
+
+      // 3D空間の高度（y: 65m〜150m）に浮かぶ立体雲
+      clouds3D = [];
+      for (let i = 0; i < 45; i++) {
+        clouds3D.push({
+          x: (Math.random() - 0.5) * 5.0,
+          z: (Math.random() - 0.5) * 5.0,
+          y: 65 + Math.random() * 85,
+          radius: 14 + Math.random() * 18,
+          drift: (Math.random() - 0.5) * 0.0004
+        });
+      }
+
       rebuildTrack();
       updateSliderUI();
     }
 
-    // Catmull-Rom スプライン補間
     function catmullRom(p0, p1, p2, p3, t) {
       const t2 = t * t;
       const t3 = t2 * t;
@@ -156,7 +166,7 @@
       }
     }
 
-    // --- UI操作 ---
+    // --- UI ---
     const slider = document.getElementById('height-slider');
     const heightVal = document.getElementById('height-val');
     const heightControl = document.getElementById('height-control');
@@ -208,7 +218,6 @@
       initData();
     });
 
-    // --- マップ座標変換（編集画面用） ---
     function getMapMetrics() {
       const size = Math.min(W * 0.86, (H - 180) * 0.86);
       return { cx: W * 0.5, cy: (H - 110) * 0.5 + 20, scale: size * 0.5 };
@@ -227,7 +236,6 @@
       };
     }
 
-    // --- タッチ＆マウス操作 ---
     canvas.addEventListener('pointerdown', (e) => {
       if (isRiding) return;
       const rect = canvas.getBoundingClientRect();
@@ -265,9 +273,10 @@
       draggingIdx = -1;
     });
 
-    // --- 走行モード切り替え ---
     let rideIndex = 0;
     let rideSpeed = 0.8;
+    let smoothPitch = 0;
+    let smoothRoll = 0;
 
     function toggleRide() {
       isRiding = !isRiding;
@@ -278,28 +287,28 @@
       if (isRiding) {
         rideIndex = 0;
         rideSpeed = 0.7;
+        smoothPitch = 0;
+        smoothRoll = 0;
         btnRide.textContent = '⏹ 降りる（路線編集へ）';
         btnRide.classList.add('riding');
         modeBadge.textContent = '🎢 走行中（一人称景色）';
-        hint.textContent = '高さに応じて坂道で加速・減速します！';
+        hint.textContent = '雲との距離と地面の傾きで上下の高低差が体感できます！';
       } else {
         btnRide.textContent = '🎢 景色を見る (POV)';
         btnRide.classList.remove('riding');
         modeBadge.textContent = '🗺️ 路線デザイン（真上マップ）';
-        hint.textContent = '丸い点を指やマウスでドラッグして形を作成 / スライダーで高さ設定';
+        hint.textContent = '丸い点をドラッグして形を作成 / スライダーで高低差をつける';
         updateSliderUI();
       }
     }
     btnRide.addEventListener('click', toggleRide);
 
-    // --- 描画1：編集モード（真上からの路線設計図） ---
     function drawEditor() {
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, W, H);
 
       const m = getMapMetrics();
 
-      // 背景グリッド
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
       ctx.lineWidth = 1;
       const step = m.scale / 4;
@@ -310,20 +319,19 @@
         ctx.beginPath(); ctx.moveTo(m.cx - m.scale, gy); ctx.lineTo(m.cx + m.scale, gy); ctx.stroke();
       }
 
-      // レール本体（高さに応じて色と太さが変化）
       for (let i = 0; i < trackSamples.length; i++) {
         const p1 = trackSamples[i];
         const p2 = trackSamples[(i + 1) % trackSamples.length];
         const s1 = toScreen(p1.x, p1.z);
         const s2 = toScreen(p2.x, p2.z);
 
-        const hRatio = Math.min(1, p1.y / 50);
+        const hRatio = Math.min(1, p1.y / 60);
         const r = Math.round(56 + hRatio * 190);
         const g = Math.round(189 - hRatio * 130);
         const b = Math.round(248 - hRatio * 180);
 
         ctx.strokeStyle = `rgb(${r},${g},${b})`;
-        ctx.lineWidth = 5 + hRatio * 6;
+        ctx.lineWidth = 5 + hRatio * 7;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(s1.x, s1.y);
@@ -331,20 +339,18 @@
         ctx.stroke();
       }
 
-      // スタート矢印
       const st0 = toScreen(trackSamples[0].x, trackSamples[0].z);
-      const st1 = toScreen(trackSamples[4].x, trackSamples[4].z);
+      const st1 = toScreen(trackSamples[5].x, trackSamples[5].z);
       const ang = Math.atan2(st1.y - st0.y, st1.x - st0.x);
       ctx.save();
       ctx.translate(st0.x, st0.y);
       ctx.rotate(ang);
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.moveTo(12, 0); ctx.lineTo(-8, -7); ctx.lineTo(-8, 7); ctx.closePath();
+      ctx.moveTo(13, 0); ctx.lineTo(-8, -7); ctx.lineTo(-8, 7); ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      // 制御点（ドラッグする丸）
       nodes.forEach((n, idx) => {
         const s = toScreen(n.x, n.z);
         const isSel = idx === selectedIdx;
@@ -357,7 +363,6 @@
         ctx.strokeStyle = '#fff';
         ctx.stroke();
 
-        // 高さラベル
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
@@ -365,90 +370,159 @@
       });
     }
 
-    // --- 描画2：一人称POV走行ビュー（擬似3D空間） ---
     function drawPOV() {
       const idx = Math.floor(rideIndex) % SAMPLE_COUNT;
-      const nextIdx = (idx + 3) % SAMPLE_COUNT;
-      const farIdx = (idx + 12) % SAMPLE_COUNT;
+      const nextIdx = (idx + 4) % SAMPLE_COUNT;
+      const prevIdx = (idx - 4 + SAMPLE_COUNT) % SAMPLE_COUNT;
 
       const cur = trackSamples[idx];
       const nxt = trackSamples[nextIdx];
-      const far = trackSamples[farIdx];
+      const prv = trackSamples[prevIdx];
 
-      // 進行方向ベクトルとピッチ（上下の傾き）
-      const dx = nxt.x - cur.x;
-      const dz = nxt.z - cur.z;
+      const camWorldScale = 260;
+
+      const dx = (nxt.x - cur.x) * camWorldScale;
+      const dz = (nxt.z - cur.z) * camWorldScale;
+      const horizDist = Math.max(0.01, Math.hypot(dx, dz));
       const yaw = Math.atan2(dz, dx);
-      const slope = (nxt.y - cur.y) * 18; // 坂の角度
-      const horizonY = H * 0.46 + slope * 14;
 
-      // 物理風の速度計算
-      rideSpeed += -(nxt.y - cur.y) * 0.035;
-      rideSpeed = Math.max(0.35, Math.min(2.4, rideSpeed));
+      const dy = nxt.y - cur.y;
+      const rawPitch = Math.atan2(dy, horizDist) * 1.45;
+      smoothPitch += (rawPitch - smoothPitch) * 0.16;
+
+      const prevYaw = Math.atan2(cur.z - prv.z, cur.x - prv.x);
+      let dYaw = yaw - prevYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      const targetRoll = Math.max(-0.45, Math.min(0.45, dYaw * 2.5));
+      smoothRoll += (targetRoll - smoothRoll) * 0.14;
+
+      rideSpeed += -dy * 0.045;
+      rideSpeed = Math.max(0.42, Math.min(2.8, rideSpeed));
       rideIndex = (rideIndex + rideSpeed) % SAMPLE_COUNT;
 
-      const kmh = Math.round(rideSpeed * 65);
-      speedBadge.textContent = `速度: ${kmh} km/h / 高さ: ${Math.round(cur.y)}m`;
+      const kmh = Math.round(rideSpeed * 60);
+      const slopeLabel = dy > 0.35 ? '⬆️ 上昇中' : (dy < -0.35 ? '⬇️ 急降下！' : '➡️ 水平');
+      speedBadge.textContent = `${slopeLabel} | ${kmh} km/h | 標高 ${Math.round(cur.y)}m`;
 
-      // 空のグラデーション
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, Math.max(10, horizonY));
-      skyGrad.addColorStop(0, '#0284c7');
-      skyGrad.addColorStop(1, '#bae6fd');
+      const fov = Math.min(W, H) * 0.85;
+      const horizonY = H * 0.48 + Math.tan(smoothPitch) * fov;
+
+      ctx.save();
+      ctx.translate(W * 0.5, H * 0.5);
+      ctx.rotate(-smoothRoll);
+      ctx.translate(-W * 0.5, -H * 0.5);
+
+      // 空のグラデーション（高度が上がるほど濃い青空になる）
+      const skyGrad = ctx.createLinearGradient(0, -H, 0, Math.max(0, horizonY));
+      skyGrad.addColorStop(0, '#0c4a6e');
+      skyGrad.addColorStop(0.55, '#0284c7');
+      skyGrad.addColorStop(1, '#e0f2fe');
       ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(-W * 0.5, -H, W * 2, H * 3);
 
-      // 遠景の山（向きに応じて横スクロール）
-      ctx.fillStyle = '#64748b';
-      const mountainShift = ((-yaw / (Math.PI * 2)) * W * 2) % W;
-      for (let m = -1; m <= 2; m++) {
-        const bx = m * (W * 0.6) + mountainShift;
-        ctx.beginPath();
-        ctx.moveTo(bx, horizonY);
-        ctx.lineTo(bx + W * 0.3, horizonY - 95);
-        ctx.lineTo(bx + W * 0.6, horizonY);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // 地面
-      const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H);
-      groundGrad.addColorStop(0, '#22c55e');
-      groundGrad.addColorStop(1, '#14532d');
-      ctx.fillStyle = groundGrad;
-      ctx.fillRect(0, horizonY, W, H - horizonY);
-
-      // カメラ空間への3D投影ヘルパー
+      // 3D投影関数（ヨー＋ピッチ反映）
       const cosY = Math.cos(-yaw);
       const sinY = Math.sin(-yaw);
-      const camWorldScale = 260;
-      const camHeight = cur.y + 2.2;
-      const fov = Math.min(W, H) * 0.85;
+      const cosP = Math.cos(smoothPitch);
+      const sinP = Math.sin(smoothPitch);
+      const camHeight = cur.y + 2.4;
 
       function projectPoint(wx, wy, wz) {
         const rx = (wx - cur.x) * camWorldScale;
         const rz = (wz - cur.z) * camWorldScale;
         const ry = wy - camHeight;
 
-        // 進行方向を奥(+Z)へ回転
-        const forward = rx * cosY - rz * sinY;
+        const f1 = rx * cosY - rz * sinY;
         const right = rx * sinY + rz * cosY;
 
-        if (forward <= 1.5) return null;
+        const forward = f1 * cosP + ry * sinP;
+        const up = -f1 * sinP + ry * cosP;
+
+        if (forward <= 1.2) return null;
         const scale = fov / forward;
         return {
           x: W * 0.5 + right * scale,
-          y: horizonY - ry * scale,
+          y: H * 0.48 - up * scale,
           scale: scale,
           depth: forward
         };
       }
 
-      // 周囲の木やタワーを描画（奥から手前へソート）
+      // --- 3D空間に浮かぶ立体雲の描画（上昇・下降の強力な基準点になる） ---
+      const visibleClouds = [];
+      clouds3D.forEach(c => {
+        c.x += c.drift;
+        if (c.x > 2.5) c.x = -2.5;
+        const p = projectPoint(c.x, c.y, c.z);
+        if (p && p.depth < 1100) {
+          visibleClouds.push({ c, p });
+        }
+      });
+      visibleClouds.sort((a, b) => b.p.depth - a.p.depth);
+
+      visibleClouds.forEach(({ c, p }) => {
+        const r = Math.max(6, c.radius * p.scale);
+        const alpha = Math.max(0.2, Math.min(0.92, 1 - p.depth / 1100));
+
+        // 雲の底の影（立体感を出して下から見上げた感・上から見下ろした感を強調）
+        ctx.fillStyle = `rgba(186, 230, 253, ${alpha * 0.85})`;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + r * 0.18, r * 1.45, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 雲の本体（もくもくした3つの塊）
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x - r * 0.65, p.y, r * 0.65, 0, Math.PI * 2);
+        ctx.arc(p.x + r * 0.65, p.y, r * 0.6, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y - r * 0.22, r * 0.88, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // 遠景の山並み
+      ctx.fillStyle = '#475569';
+      const mountainShift = ((-yaw / (Math.PI * 2)) * W * 2.5) % W;
+      for (let m = -2; m <= 3; m++) {
+        const bx = m * (W * 0.55) + mountainShift;
+        ctx.beginPath();
+        ctx.moveTo(bx, horizonY + 5);
+        ctx.lineTo(bx + W * 0.275, horizonY - 85);
+        ctx.lineTo(bx + W * 0.55, horizonY + 5);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 地面
+      const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H * 2);
+      groundGrad.addColorStop(0, '#22c55e');
+      groundGrad.addColorStop(0.35, '#16a34a');
+      groundGrad.addColorStop(1, '#14532d');
+      ctx.fillStyle = groundGrad;
+      ctx.fillRect(-W * 0.5, horizonY, W * 2, H * 2.5);
+
+      // 地面の遠近グリッド（高さが低いほど流れが速く、高いほど遠く小さく見える）
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 1.5;
+      for (let g = 1; g <= 12; g++) {
+        const dist = g * 26 - ((rideIndex * 4) % 26);
+        if (dist > 2) {
+          const gy = horizonY + ((cur.y + 2) * fov) / dist;
+          if (gy > horizonY && gy < H * 1.5) {
+            ctx.beginPath();
+            ctx.moveTo(-W * 0.5, gy);
+            ctx.lineTo(W * 1.5, gy);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 周囲の木・タワーを描画（奥から手前へ）
       const visibleScenery = [];
       sceneryObjects.forEach(obj => {
         const base = projectPoint(obj.x, 0, obj.z);
         const top = projectPoint(obj.x, obj.h, obj.z);
-        if (base && top && base.depth < 650) {
+        if (base && top && base.depth < 700) {
           visibleScenery.push({ obj, base, top });
         }
       });
@@ -457,25 +531,26 @@
       visibleScenery.forEach(({ obj, base, top }) => {
         const hPx = Math.max(4, base.y - top.y);
         if (obj.type === 'tower') {
-          const wPx = Math.max(4, 5 * base.scale);
+          const wPx = Math.max(5, 6 * base.scale);
           ctx.fillStyle = obj.color;
           ctx.fillRect(base.x - wPx * 0.5, top.y, wPx, hPx);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(base.x - wPx * 0.5, top.y, wPx * 0.3, hPx);
         } else {
-          // 木の幹と葉
           ctx.fillStyle = '#78350f';
-          ctx.fillRect(base.x - base.scale * 0.4, base.y - hPx * 0.3, base.scale * 0.8, hPx * 0.3);
+          ctx.fillRect(base.x - base.scale * 0.45, base.y - hPx * 0.28, base.scale * 0.9, hPx * 0.28);
           ctx.fillStyle = obj.color;
           ctx.beginPath();
           ctx.moveTo(base.x, top.y);
-          ctx.lineTo(base.x - base.scale * 2.5, base.y - hPx * 0.25);
-          ctx.lineTo(base.x + base.scale * 2.5, base.y - hPx * 0.25);
+          ctx.lineTo(base.x - base.scale * 2.8, base.y - hPx * 0.22);
+          ctx.lineTo(base.x + base.scale * 2.8, base.y - hPx * 0.22);
           ctx.closePath();
           ctx.fill();
         }
       });
 
-      // 前方のレール・支柱・枕木を奥から手前へ描画
-      const LOOK_AHEAD = 65;
+      // 前方のレール・高さカーテン・支柱を奥から手前へ描画
+      const LOOK_AHEAD = 85;
       const projectedTrack = [];
       for (let step = LOOK_AHEAD; step >= 1; step--) {
         const sIdx = (idx + step) % SAMPLE_COUNT;
@@ -491,31 +566,47 @@
         const a = projectedTrack[i];
         const b = projectedTrack[i + 1];
 
-        // 支柱（一定間隔）
-        if (a.sIdx % 5 === 0 && a.pGround) {
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
-          ctx.lineWidth = Math.max(1.5, a.pTrack.scale * 0.35);
+        if (a.pGround && b.pGround) {
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
+          ctx.beginPath();
+          ctx.moveTo(a.pTrack.x, a.pTrack.y);
+          ctx.lineTo(b.pTrack.x, b.pTrack.y);
+          ctx.lineTo(b.pGround.x, b.pGround.y);
+          ctx.lineTo(a.pGround.x, a.pGround.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        if (a.sIdx % 3 === 0 && a.pGround) {
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
+          ctx.lineWidth = Math.max(1.5, a.pTrack.scale * 0.4);
           ctx.beginPath();
           ctx.moveTo(a.pTrack.x, a.pTrack.y);
           ctx.lineTo(a.pGround.x, a.pGround.y);
           ctx.stroke();
         }
 
-        // 左右2本の赤いレール
-        const railHalfW_A = a.pTrack.scale * 0.65;
-        const railHalfW_B = b.pTrack.scale * 0.65;
+        const railHalfW_A = a.pTrack.scale * 0.75;
+        const railHalfW_B = b.pTrack.scale * 0.75;
 
-        // 枕木
-        ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = Math.max(2, a.pTrack.scale * 0.3);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = Math.max(2.5, a.pTrack.scale * 0.35);
         ctx.beginPath();
-        ctx.moveTo(a.pTrack.x - railHalfW_A * 1.2, a.pTrack.y);
-        ctx.lineTo(a.pTrack.x + railHalfW_A * 1.2, a.pTrack.y);
+        ctx.moveTo(a.pTrack.x - railHalfW_A * 1.25, a.pTrack.y);
+        ctx.lineTo(a.pTrack.x + railHalfW_A * 1.25, a.pTrack.y);
         ctx.stroke();
 
-        // レール線
-        ctx.strokeStyle = '#f43f5e';
-        ctx.lineWidth = Math.max(2.5, a.pTrack.scale * 0.25);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(4, a.pTrack.scale * 0.36);
+        ctx.beginPath();
+        ctx.moveTo(a.pTrack.x - railHalfW_A, a.pTrack.y);
+        ctx.lineTo(b.pTrack.x - railHalfW_B, b.pTrack.y);
+        ctx.moveTo(a.pTrack.x + railHalfW_A, a.pTrack.y);
+        ctx.lineTo(b.pTrack.x + railHalfW_B, b.pTrack.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#e11d48';
+        ctx.lineWidth = Math.max(2.5, a.pTrack.scale * 0.24);
         ctx.beginPath();
         ctx.moveTo(a.pTrack.x - railHalfW_A, a.pTrack.y);
         ctx.lineTo(b.pTrack.x - railHalfW_B, b.pTrack.y);
@@ -524,11 +615,55 @@
         ctx.stroke();
       }
 
-      // ミニマップ（右上に現在位置を表示）
+      ctx.restore();
+
+      // 急降下・高速時のスピード風切り線
+      if (rideSpeed > 1.35) {
+        const alpha = Math.min(0.65, (rideSpeed - 1.35) * 0.5);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+        ctx.lineWidth = 2;
+        for (let k = 0; k < 16; k++) {
+          const ang = (k / 16) * Math.PI * 2 + (rideIndex * 0.1);
+          const r1 = Math.min(W, H) * 0.36;
+          const r2 = Math.max(W, H) * 0.75;
+          ctx.beginPath();
+          ctx.moveTo(W * 0.5 + Math.cos(ang) * r1, H * 0.45 + Math.sin(ang) * r1);
+          ctx.lineTo(W * 0.5 + Math.cos(ang) * r2, H * 0.45 + Math.sin(ang) * r2);
+          ctx.stroke();
+        }
+      }
+
+      // 画面下部のコースター車体フロント（ノーズ）
+      const noseY = H - 108 - Math.sin(smoothPitch) * 35;
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5 - 75, H);
+      ctx.lineTo(W * 0.5 - 45, noseY);
+      ctx.lineTo(W * 0.5 + 45, noseY);
+      ctx.lineTo(W * 0.5 + 75, H);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // 左側：標高インジケーターバー
+      const barX = 16;
+      const barY = 65;
+      const barH = 120;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+      ctx.fillRect(barX, barY, 14, barH);
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+      ctx.strokeRect(barX, barY, 14, barH);
+      const fillH = Math.min(barH, (cur.y / 60) * barH);
+      ctx.fillStyle = cur.y > 35 ? '#f43f5e' : '#38bdf8';
+      ctx.fillRect(barX + 2, barY + barH - fillH, 10, fillH);
+
+      // 右上：ミニマップ
       const mmSize = 84;
       const mmX = W - mmSize - 14;
       const mmY = 56;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
       ctx.fillRect(mmX, mmY, mmSize, mmSize);
       ctx.strokeStyle = 'rgba(255,255,255,0.25)';
       ctx.strokeRect(mmX, mmY, mmSize, mmSize);
@@ -544,14 +679,12 @@
       ctx.closePath();
       ctx.stroke();
 
-      // 現在位置の赤点
       const curMx = mmX + mmSize * 0.5 + cur.x * (mmSize * 0.42);
       const curMy = mmY + mmSize * 0.5 + cur.z * (mmSize * 0.42);
       ctx.fillStyle = '#f43f5e';
       ctx.beginPath(); ctx.arc(curMx, curMy, 4, 0, Math.PI * 2); ctx.fill();
     }
 
-    // --- メインループ ---
     function loop() {
       if (isRiding) {
         drawPOV();
@@ -566,6 +699,7 @@
   </script>
 </body>
 </html>
+
 
 
 
