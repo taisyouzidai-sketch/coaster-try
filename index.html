@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Coaster 3D Figure & Wipe POV</title>
+  <title>Realistic Coaster 3D & POV</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body { overflow: hidden; background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; touch-action: none; }
@@ -86,8 +86,9 @@
       <button id="btn-reset" class="sub-btn">初期化</button>
     </div>
     <div class="row" id="sound-actions" style="display:none;">
-      <button id="btn-mute" class="sub-btn">🔊 効果音 ON</button>
-      <button id="btn-wipe-toggle" class="sub-btn">📺 ワイプ表示 ON</button>
+      <button id="btn-theme" class="sub-btn">☀️ 昼</button>
+      <button id="btn-mute" class="sub-btn">🔊 音 ON</button>
+      <button id="btn-wipe-toggle" class="sub-btn">📺 ワイプ ON</button>
     </div>
   </div>
 
@@ -231,6 +232,7 @@
     let selectedIdx = 0;
     let draggingIdx = -1;
     let currentMode = 'edit';
+    let timeTheme = 'day'; // 'day' | 'sunset' | 'night'
 
     let trackSamples = [];
     const SAMPLE_COUNT = 900;
@@ -239,8 +241,9 @@
 
     let sceneryObjects = [];
     let clouds3D = [];
-    let balloons3D = [];
-    let dioramaTrees = [];
+    let stars3D = [];
+    let dioramaProps = [];
+    const FERRIS_POS = { x: -0.95, z: -0.95, radius: 38, hubY: 46 };
 
     function initData() {
       nodes = [
@@ -253,50 +256,70 @@
       ];
       selectedIdx = 0;
 
-      // 地面のオブジェクト（超高所から見たときに高さが際立つサイズ感に調整）
+      // リアルな街並み（立体ビル群・遊園地テント・針葉樹・広葉樹）
       sceneryObjects = [];
-      for (let i = 0; i < 280; i++) {
-        sceneryObjects.push({
-          x: (Math.random() - 0.5) * 3.8,
-          z: (Math.random() - 0.5) * 3.8,
-          type: i % 5 === 0 ? 'tower' : 'tree',
-          h: i % 5 === 0 ? 22 + Math.random() * 38 : 6 + Math.random() * 6,
-          color: i % 5 === 0 ? '#475569' : (i % 2 === 0 ? '#15803d' : '#166534')
+      for (let i = 0; i < 300; i++) {
+        const x = (Math.random() - 0.5) * 4.2;
+        const z = (Math.random() - 0.5) * 4.2;
+        // 海エリア（x > 1.05）には建物を建てない
+        if (x > 1.05) continue;
+
+        const r = Math.random();
+        let type = 'tree';
+        let h = 6 + Math.random() * 7;
+        let w = 4.5 + Math.random() * 2.5;
+        let color = i % 2 === 0 ? '#15803d' : '#166534';
+
+        if (r < 0.22) {
+          type = 'building';
+          h = 24 + Math.random() * 58;
+          w = 9 + Math.random() * 8;
+          color = ['#334155', '#475569', '#1e293b', '#3b4252'][i % 4];
+        } else if (r < 0.30) {
+          type = 'tent';
+          h = 11 + Math.random() * 5;
+          w = 9 + Math.random() * 4;
+          color = ['#e11d48', '#f59e0b', '#0284c7'][i % 3];
+        }
+
+        sceneryObjects.push({ x, z, type, h, w, color, seed: Math.random() });
+      }
+
+      // 3Dジオラマ台座用のミニチュア建物・木々
+      dioramaProps = [];
+      for (let i = 0; i < 52; i++) {
+        const tx = (Math.random() - 0.5) * 1.9;
+        const tz = (Math.random() - 0.5) * 1.9;
+        if (tx > 0.58) continue; // 台座右側は海エリア
+        dioramaProps.push({
+          x: tx,
+          z: tz,
+          type: i % 5 === 0 ? 'building' : 'tree',
+          h: i % 5 === 0 ? 28 + Math.random() * 42 : 9 + Math.random() * 7,
+          w: i % 5 === 0 ? 0.08 + Math.random() * 0.04 : 0.04
         });
       }
 
-      dioramaTrees = [];
-      for (let i = 0; i < 45; i++) {
-        dioramaTrees.push({
-          x: (Math.random() - 0.5) * 1.85,
-          z: (Math.random() - 0.5) * 1.85,
-          type: i % 6 === 0 ? 'tower' : 'tree',
-          h: i % 6 === 0 ? 35 + Math.random() * 45 : 10 + Math.random() * 8
-        });
-      }
-
-      // 雲の層（高度65m〜135mに配置し、100m地点では雲の中〜雲の上へ突き抜ける！）
+      // 立体雲（高度65m〜145m）
       clouds3D = [];
-      for (let i = 0; i < 85; i++) {
+      for (let i = 0; i < 90; i++) {
         clouds3D.push({
-          x: (Math.random() - 0.5) * 5.2,
-          z: (Math.random() - 0.5) * 5.2,
-          y: 65 + Math.random() * 75,
+          x: (Math.random() - 0.5) * 5.6,
+          z: (Math.random() - 0.5) * 5.6,
+          y: 65 + Math.random() * 80,
           radius: 18 + Math.random() * 24,
           drift: (Math.random() - 0.5) * 0.0003
         });
       }
 
-      // 熱気球（高度20m〜85m）
-      balloons3D = [];
-      const balloonColors = ['#f43f5e', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899'];
-      for (let i = 0; i < 34; i++) {
-        balloons3D.push({
-          x: (Math.random() - 0.5) * 2.8,
-          z: (Math.random() - 0.5) * 2.8,
-          y: 20 + (i % 5) * 16,
-          color: balloonColors[i % balloonColors.length],
-          phase: Math.random() * Math.PI * 2
+      // 星空（夜景用）
+      stars3D = [];
+      for (let i = 0; i < 120; i++) {
+        stars3D.push({
+          ang: Math.random() * Math.PI * 2,
+          elev: 0.05 + Math.random() * 0.85,
+          size: 1 + Math.random() * 1.8,
+          twinkle: Math.random() * Math.PI * 2
         });
       }
 
@@ -349,6 +372,7 @@
 
     const editActions = document.getElementById('edit-actions');
     const soundActions = document.getElementById('sound-actions');
+    const btnTheme = document.getElementById('btn-theme');
     const btnMute = document.getElementById('btn-mute');
     const btnWipeToggle = document.getElementById('btn-wipe-toggle');
     const btnAdd = document.getElementById('btn-add');
@@ -383,18 +407,31 @@
         initAudio();
         btnWipeToggle.style.display = 'block';
         modeBadge.textContent = '🏛️ 3D全体＋ワイプ';
-        hint.textContent = '指やマウスで好きな角度に回転（右上に乗車目線ワイプ表示中）';
+        hint.textContent = '指やマウスで回転 / 時間帯ボタンで昼・夕方・夜景を切替';
       } else if (mode === 'ride') {
         initAudio();
         btnWipeToggle.style.display = 'none';
         modeBadge.textContent = '🎢 全画面走行中';
-        hint.textContent = '100m級の超高所からの急降下を体感！';
+        hint.textContent = '観覧車や海辺の街並みを見下ろしながら急降下！';
       }
     }
 
     btnModeEdit.addEventListener('click', () => setMode('edit'));
     btnMode3D.addEventListener('click', () => setMode('view3d'));
     btnModeRide.addEventListener('click', () => setMode('ride'));
+
+    btnTheme.addEventListener('click', () => {
+      if (timeTheme === 'day') {
+        timeTheme = 'sunset';
+        btnTheme.textContent = '🌇 夕方';
+      } else if (timeTheme === 'sunset') {
+        timeTheme = 'night';
+        btnTheme.textContent = '🌃 夜景';
+      } else {
+        timeTheme = 'day';
+        btnTheme.textContent = '☀️ 昼';
+      }
+    });
 
     function updateSliderUI() {
       const y = Math.round(nodes[selectedIdx].y);
@@ -417,12 +454,12 @@
     btnMute.addEventListener('click', () => {
       initAudio();
       isMuted = !isMuted;
-      btnMute.textContent = isMuted ? '🔇 効果音 OFF' : '🔊 効果音 ON';
+      btnMute.textContent = isMuted ? '🔇 音 OFF' : '🔊 音 ON';
     });
 
     btnWipeToggle.addEventListener('click', () => {
       showWipe = !showWipe;
-      btnWipeToggle.textContent = showWipe ? '📺 ワイプ表示 ON' : '📺 ワイプ表示 OFF';
+      btnWipeToggle.textContent = showWipe ? '📺 ワイプ ON' : '📺 ワイプ OFF';
     });
 
     btnAdd.addEventListener('click', () => {
@@ -469,7 +506,7 @@
     }
 
     function getWipeRect() {
-      const w = Math.min(165, W * 0.42);
+      const w = Math.min(168, W * 0.43);
       const h = Math.round(w * 0.72);
       return { x: W - w - 12, y: 54, w, h };
     }
@@ -501,7 +538,6 @@
           updateSliderUI();
         }
       } else if (currentMode === 'view3d') {
-        // ワイプ画面をタップしたら全画面乗車モードへ切替
         if (showWipe) {
           const wr = getWipeRect();
           if (px >= wr.x && px <= wr.x + wr.w && py >= wr.y && py <= wr.y + wr.h) {
@@ -551,6 +587,11 @@
       ctx.fillRect(0, 0, W, H);
 
       const m = getMapMetrics();
+
+      // 右側の海エリア表示
+      const seaX = m.cx + 0.58 * m.scale;
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.16)';
+      ctx.fillRect(seaX, m.cy - m.scale, (m.cx + m.scale) - seaX, m.scale * 2);
 
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
       ctx.lineWidth = 1;
@@ -617,7 +658,6 @@
     let smoothPitch = 0;
     let smoothRoll = 0;
 
-    // 走行物理の更新（3Dフィギュアのミニチュア車両とワイプ／全画面POVで完全共有）
     function stepRidePhysics() {
       const idx = Math.floor(rideIndex) % SAMPLE_COUNT;
       const nextIdx = (idx + 9) % SAMPLE_COUNT;
@@ -652,9 +692,8 @@
       return { idx, cur, nxt, yaw, dy };
     }
 
-    // 共通の一人称POVレンダラー（全画面でも右上ワイプ小窓でも描画可能）
     function renderPOVInBox(now, boxX, boxY, boxW, boxH, isWipe, state) {
-      const { idx, cur, dy, yaw } = state;
+      const { idx, cur, yaw } = state;
 
       ctx.save();
       ctx.beginPath();
@@ -675,20 +714,79 @@
       ctx.rotate(-smoothRoll);
       ctx.translate(-cx, -cy);
 
-      // 高度が上がるほど成層圏のような深い青空へ変化
-      const altRatio = Math.min(1, cur.y / MAX_HEIGHT);
+      // 1. 時間帯別の空グラデーション
       const skyGrad = ctx.createLinearGradient(0, boxY - boxH * 1.5, 0, Math.max(boxY, horizonY));
-      skyGrad.addColorStop(0, altRatio > 0.6 ? '#082f49' : '#0c4a6e');
-      skyGrad.addColorStop(0.55, '#0284c7');
-      skyGrad.addColorStop(1, '#e0f2fe');
+      if (timeTheme === 'day') {
+        skyGrad.addColorStop(0, '#075985');
+        skyGrad.addColorStop(0.55, '#0284c7');
+        skyGrad.addColorStop(1, '#e0f2fe');
+      } else if (timeTheme === 'sunset') {
+        skyGrad.addColorStop(0, '#1e1b4b');
+        skyGrad.addColorStop(0.45, '#be185d');
+        skyGrad.addColorStop(0.8, '#f97316');
+        skyGrad.addColorStop(1, '#fde047');
+      } else {
+        skyGrad.addColorStop(0, '#020617');
+        skyGrad.addColorStop(0.65, '#0f172a');
+        skyGrad.addColorStop(1, '#1e1b4b');
+      }
       ctx.fillStyle = skyGrad;
       ctx.fillRect(boxX - boxW * 0.5, boxY - boxH * 1.5, boxW * 2, boxH * 4);
+
+      // 夜景の星空
+      if (timeTheme === 'night') {
+        stars3D.forEach(st => {
+          let relAng = st.ang - yaw;
+          while (relAng > Math.PI) relAng -= Math.PI * 2;
+          while (relAng < -Math.PI) relAng += Math.PI * 2;
+          if (Math.abs(relAng) < 1.15) {
+            const sx = cx + Math.tan(relAng) * fov;
+            const sy = horizonY - Math.tan(st.elev) * fov;
+            const alpha = 0.4 + 0.6 * Math.abs(Math.sin(now * 0.002 + st.twinkle));
+            ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, isWipe ? st.size * 0.6 : st.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        });
+      }
+
+      // 2. 太陽・満月と光輪（レンズフレア）
+      const sunYaw = 0.6;
+      const sunElev = timeTheme === 'sunset' ? 0.14 : 0.36;
+      let relSun = sunYaw - yaw;
+      while (relSun > Math.PI) relSun -= Math.PI * 2;
+      while (relSun < -Math.PI) relSun += Math.PI * 2;
+
+      if (Math.abs(relSun) < 1.2) {
+        const sunX = cx + Math.tan(relSun) * fov;
+        const sunY = horizonY - Math.tan(sunElev) * fov;
+        const sunR = isWipe ? 16 : 36;
+
+        const halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.2, sunX, sunY, sunR * 4.5);
+        if (timeTheme === 'day') {
+          halo.addColorStop(0, 'rgba(255, 255, 240, 0.95)');
+          halo.addColorStop(0.3, 'rgba(254, 249, 195, 0.45)');
+          halo.addColorStop(1, 'rgba(254, 249, 195, 0)');
+        } else if (timeTheme === 'sunset') {
+          halo.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+          halo.addColorStop(0.35, 'rgba(251, 146, 60, 0.55)');
+          halo.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        } else {
+          halo.addColorStop(0, 'rgba(248, 250, 252, 0.9)');
+          halo.addColorStop(0.35, 'rgba(148, 163, 184, 0.25)');
+          halo.addColorStop(1, 'rgba(148, 163, 184, 0)');
+        }
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, sunR * 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       const cosY = Math.cos(-yaw);
       const sinY = Math.sin(-yaw);
       const cosP = Math.cos(smoothPitch);
       const sinP = Math.sin(smoothPitch);
-      // 高い場所ほど視界の基準スケールが広がり、地面が遠く小さく見える
       const camHeight = cur.y * 1.35 + 2.8;
 
       function projectPoint(wx, wy, wz) {
@@ -712,7 +810,7 @@
         };
       }
 
-      // 3D雲（高度65m〜140m：100m地点では雲を見下ろす！）
+      // 3. 立体雲（時間帯で色味が変化）
       const visibleClouds = [];
       clouds3D.forEach(c => {
         c.x += c.drift;
@@ -726,14 +824,21 @@
 
       visibleClouds.forEach(({ c, p }) => {
         const r = Math.max(4, c.radius * p.scale);
-        const alpha = Math.max(0.2, Math.min(0.92, 1 - p.depth / 2200));
+        const alpha = Math.max(0.18, Math.min(0.9, 1 - p.depth / 2200));
 
-        ctx.fillStyle = `rgba(186, 230, 253, ${alpha * 0.85})`;
+        const shadowCol = timeTheme === 'day' ? `rgba(148, 197, 233, ${alpha * 0.85})` :
+                          timeTheme === 'sunset' ? `rgba(157, 23, 77, ${alpha * 0.75})` :
+                          `rgba(30, 41, 59, ${alpha * 0.7})`;
+        const topCol = timeTheme === 'day' ? `rgba(255, 255, 255, ${alpha})` :
+                       timeTheme === 'sunset' ? `rgba(253, 186, 116, ${alpha * 0.9})` :
+                       `rgba(71, 85, 105, ${alpha * 0.55})`;
+
+        ctx.fillStyle = shadowCol;
         ctx.beginPath();
         ctx.ellipse(p.x, p.y + r * 0.18, r * 1.45, r * 0.42, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+        ctx.fillStyle = topCol;
         ctx.beginPath();
         ctx.arc(p.x - r * 0.65, p.y, r * 0.65, 0, Math.PI * 2);
         ctx.arc(p.x + r * 0.65, p.y, r * 0.6, 0, Math.PI * 2);
@@ -741,31 +846,69 @@
         ctx.fill();
       });
 
-      // 遠景の山並み
-      ctx.fillStyle = '#475569';
-      const mountainShift = ((-yaw / (Math.PI * 2)) * boxW * 2.5) % boxW;
-      const mPeak = isWipe ? 36 : 85;
+      // 4. 遠景の山脈（2層レイヤーで奥行き演出）
+      const mPeak = isWipe ? 36 : 95;
+      const mountainShiftFar = ((-yaw / (Math.PI * 2)) * boxW * 2.0) % boxW;
+      ctx.fillStyle = timeTheme === 'day' ? '#64748b' : (timeTheme === 'sunset' ? '#4c1d95' : '#0f172a');
       for (let m = -2; m <= 3; m++) {
-        const bx = boxX + m * (boxW * 0.55) + mountainShift;
+        const bx = boxX + m * (boxW * 0.6) + mountainShiftFar;
         ctx.beginPath();
         ctx.moveTo(bx, horizonY + 5);
-        ctx.lineTo(bx + boxW * 0.275, horizonY - mPeak);
-        ctx.lineTo(bx + boxW * 0.55, horizonY + 5);
+        ctx.lineTo(bx + boxW * 0.3, horizonY - mPeak * 1.15);
+        ctx.lineTo(bx + boxW * 0.6, horizonY + 5);
         ctx.closePath();
         ctx.fill();
       }
 
-      // 地面
+      const mountainShiftNear = ((-yaw / (Math.PI * 2)) * boxW * 2.8) % boxW;
+      ctx.fillStyle = timeTheme === 'day' ? '#334155' : (timeTheme === 'sunset' ? '#311042' : '#090d16');
+      for (let m = -2; m <= 3; m++) {
+        const bx = boxX + m * (boxW * 0.5) + mountainShiftNear;
+        ctx.beginPath();
+        ctx.moveTo(bx, horizonY + 5);
+        ctx.lineTo(bx + boxW * 0.25, horizonY - mPeak * 0.78);
+        ctx.lineTo(bx + boxW * 0.5, horizonY + 5);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 5. 地面＆海エリア
       const groundGrad = ctx.createLinearGradient(0, horizonY, 0, boxY + boxH * 2.5);
-      groundGrad.addColorStop(0, '#22c55e');
-      groundGrad.addColorStop(0.35, '#16a34a');
-      groundGrad.addColorStop(1, '#052e16');
+      if (timeTheme === 'day') {
+        groundGrad.addColorStop(0, '#4ade80');
+        groundGrad.addColorStop(0.3, '#16a34a');
+        groundGrad.addColorStop(1, '#064e3b');
+      } else if (timeTheme === 'sunset') {
+        groundGrad.addColorStop(0, '#65a30d');
+        groundGrad.addColorStop(0.35, '#15803d');
+        groundGrad.addColorStop(1, '#052e16');
+      } else {
+        groundGrad.addColorStop(0, '#064e3b');
+        groundGrad.addColorStop(0.4, '#022c22');
+        groundGrad.addColorStop(1, '#01140f');
+      }
       ctx.fillStyle = groundGrad;
       ctx.fillRect(boxX - boxW * 0.5, horizonY, boxW * 2, boxH * 3);
 
-      // 地面グリッド
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
-      ctx.lineWidth = isWipe ? 1 : 2;
+      // 海エリアのポリゴン投影（x >= 1.05 の広大な海）
+      const seaP1 = projectPoint(1.05, 0.1, -3.0);
+      const seaP2 = projectPoint(4.5, 0.1, -3.0);
+      const seaP3 = projectPoint(4.5, 0.1, 3.0);
+      const seaP4 = projectPoint(1.05, 0.1, 3.0);
+      if (seaP1 && seaP2 && seaP3 && seaP4) {
+        ctx.fillStyle = timeTheme === 'day' ? '#0284c7' : (timeTheme === 'sunset' ? '#9d174d' : '#0c4a6e');
+        ctx.beginPath();
+        ctx.moveTo(seaP1.x, seaP1.y);
+        ctx.lineTo(seaP2.x, seaP2.y);
+        ctx.lineTo(seaP3.x, seaP3.y);
+        ctx.lineTo(seaP4.x, seaP4.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 地面の遠近ライン（自然な芝生テクスチャ風）
+      ctx.strokeStyle = timeTheme === 'night' ? 'rgba(56, 189, 248, 0.12)' : 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = isWipe ? 1 : 1.5;
       for (let g = 1; g <= 16; g++) {
         const dist = g * 32 - ((rideIndex * 4.5) % 32);
         if (dist > 2) {
@@ -779,57 +922,106 @@
         }
       }
 
-      // 熱気球
-      const visibleBalloons = [];
-      balloons3D.forEach(b => {
-        const bobY = b.y + Math.sin(now * 0.002 + b.phase) * 2.0;
-        const p = projectPoint(b.x, bobY, b.z);
-        if (p && p.depth < 1600) {
-          visibleBalloons.push({ b, p });
-        }
-      });
-      visibleBalloons.sort((a, b) => b.p.depth - a.p.depth);
-
-      visibleBalloons.forEach(({ b, p }) => {
-        const r = Math.max(3, 8.5 * p.scale);
-        ctx.fillStyle = b.color;
+      // 6. 回転する巨大観覧車の描画
+      const fwHub = projectPoint(FERRIS_POS.x, FERRIS_POS.hubY, FERRIS_POS.z);
+      const fwBase = projectPoint(FERRIS_POS.x, 0, FERRIS_POS.z);
+      if (fwHub && fwBase && fwHub.depth < 1800) {
+        const wheelR = FERRIS_POS.radius * fwHub.scale;
+        // 観覧車の脚
+        ctx.strokeStyle = timeTheme === 'night' ? '#94a3b8' : '#e2e8f0';
+        ctx.lineWidth = Math.max(2, 3.5 * fwHub.scale);
         ctx.beginPath();
-        ctx.arc(p.x, p.y - r * 0.6, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = Math.max(1, r * 0.08);
+        ctx.moveTo(fwBase.x - wheelR * 0.65, fwBase.y);
+        ctx.lineTo(fwHub.x, fwHub.y);
+        ctx.lineTo(fwBase.x + wheelR * 0.65, fwBase.y);
         ctx.stroke();
-      });
 
-      // 木・タワー
+        // 外輪リム（夜景ではネオン発光）
+        ctx.strokeStyle = timeTheme === 'night' ? '#f43f5e' : '#ffffff';
+        ctx.lineWidth = Math.max(2, 3 * fwHub.scale);
+        ctx.beginPath();
+        ctx.arc(fwHub.x, fwHub.y, wheelR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // スポークとゴンドラ
+        const rot = now * 0.00045;
+        for (let k = 0; k < 12; k++) {
+          const a = rot + (k / 12) * Math.PI * 2;
+          const gx = fwHub.x + Math.cos(a) * wheelR;
+          const gy = fwHub.y + Math.sin(a) * wheelR;
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(fwHub.x, fwHub.y);
+          ctx.lineTo(gx, gy);
+          ctx.stroke();
+
+          ctx.fillStyle = k % 2 === 0 ? '#facc15' : '#38bdf8';
+          const gr = Math.max(2, 3.2 * fwHub.scale);
+          ctx.fillRect(gx - gr, gy, gr * 2, gr * 2.2);
+        }
+      }
+
+      // 7. 立体ビル街（窓明かり付き）・遊園地テント・樹木
       const visibleScenery = [];
       sceneryObjects.forEach(obj => {
         const base = projectPoint(obj.x, 0, obj.z);
         const top = projectPoint(obj.x, obj.h, obj.z);
-        if (base && top && base.depth < 1500) {
+        if (base && top && base.depth < 1600) {
           visibleScenery.push({ obj, base, top });
         }
       });
       visibleScenery.sort((a, b) => b.base.depth - a.base.depth);
 
       visibleScenery.forEach(({ obj, base, top }) => {
-        const hPx = Math.max(2, base.y - top.y);
-        if (obj.type === 'tower') {
-          const wPx = Math.max(3, 7 * base.scale);
-          ctx.fillStyle = obj.color;
-          ctx.fillRect(base.x - wPx * 0.5, top.y, wPx, hPx);
-        } else {
+        const hPx = Math.max(3, base.y - top.y);
+        if (obj.type === 'building') {
+          const wPx = Math.max(5, obj.w * base.scale);
+          // 正面と側面（2面立体陰影）
+          ctx.fillStyle = timeTheme === 'night' ? '#0f172a' : obj.color;
+          ctx.fillRect(base.x - wPx * 0.5, top.y, wPx * 0.72, hPx);
+          ctx.fillStyle = timeTheme === 'night' ? '#020617' : '#1e293b';
+          ctx.fillRect(base.x + wPx * 0.22, top.y, wPx * 0.28, hPx);
+
+          // 窓ガラス（夜景では暖かい光、昼は空の反射）
+          if (wPx > 7 && hPx > 12) {
+            ctx.fillStyle = timeTheme === 'night' ? 'rgba(253, 224, 71, 0.85)' :
+                            timeTheme === 'sunset' ? 'rgba(251, 146, 60, 0.55)' :
+                            'rgba(186, 230, 253, 0.45)';
+            const rows = Math.min(8, Math.floor(hPx / 6));
+            for (let r = 1; r < rows; r++) {
+              const wy = top.y + (r / rows) * hPx;
+              ctx.fillRect(base.x - wPx * 0.38, wy, wPx * 0.48, Math.max(1.5, hPx / (rows * 2.4)));
+            }
+          }
+        } else if (obj.type === 'tent') {
+          const wPx = Math.max(5, obj.w * base.scale);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(base.x - wPx * 0.45, base.y - hPx * 0.5, wPx * 0.9, hPx * 0.5);
           ctx.fillStyle = obj.color;
           ctx.beginPath();
           ctx.moveTo(base.x, top.y);
-          ctx.lineTo(base.x - base.scale * 2.6, base.y);
-          ctx.lineTo(base.x + base.scale * 2.6, base.y);
+          ctx.lineTo(base.x - wPx * 0.55, base.y - hPx * 0.5);
+          ctx.lineTo(base.x + wPx * 0.55, base.y - hPx * 0.5);
           ctx.closePath();
+          ctx.fill();
+        } else {
+          // 樹木の影と立体葉
+          ctx.fillStyle = 'rgba(0,0,0,0.22)';
+          ctx.beginPath();
+          ctx.ellipse(base.x, base.y, base.scale * 2.6, base.scale * 0.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(base.x - base.scale * 0.45, base.y - hPx * 0.3, base.scale * 0.9, hPx * 0.3);
+          ctx.fillStyle = timeTheme === 'night' ? '#064e3b' : obj.color;
+          ctx.beginPath();
+          ctx.arc(base.x, top.y + hPx * 0.35, Math.max(2.5, base.scale * 2.3), 0, Math.PI * 2);
           ctx.fill();
         }
       });
 
-      // 前方レール（実際の高さは cur.y 基準の相対差で正確に投影）
+      // 8. 前方レール＆トラス鉄骨支柱
       const LOOK_AHEAD = 220;
       const projectedTrack = [];
       for (let step = LOOK_AHEAD; step >= 4; step--) {
@@ -847,12 +1039,16 @@
         const a = projectedTrack[i];
         const b = projectedTrack[i + 1];
 
+        // 鉄骨支柱（2本脚＋斜めトラス風）
         if (a.sIdx % 6 === 0 && a.pGround) {
-          ctx.strokeStyle = 'rgba(226, 232, 240, 0.8)';
-          ctx.lineWidth = Math.max(1, a.pTrack.scale * 0.42);
+          const legW = a.pTrack.scale * 0.55;
+          ctx.strokeStyle = timeTheme === 'night' ? 'rgba(148, 163, 184, 0.55)' : 'rgba(226, 232, 240, 0.85)';
+          ctx.lineWidth = Math.max(1, a.pTrack.scale * 0.32);
           ctx.beginPath();
-          ctx.moveTo(a.pTrack.x, a.pTrack.y);
-          ctx.lineTo(a.pGround.x, a.pGround.y);
+          ctx.moveTo(a.pTrack.x - legW, a.pTrack.y);
+          ctx.lineTo(a.pGround.x - legW * 1.4, a.pGround.y);
+          ctx.moveTo(a.pTrack.x + legW, a.pTrack.y);
+          ctx.lineTo(a.pGround.x + legW * 1.4, a.pGround.y);
           ctx.stroke();
         }
 
@@ -860,14 +1056,23 @@
         const railHalfW_B = b.pTrack.scale * 0.85;
 
         if (a.sIdx % 45 === 0) {
-          ctx.strokeStyle = '#facc15';
+          ctx.strokeStyle = timeTheme === 'night' ? '#38bdf8' : '#facc15';
           ctx.lineWidth = Math.max(2, a.pTrack.scale * 0.5);
           ctx.beginPath();
           ctx.arc(a.pTrack.x, a.pTrack.y, railHalfW_A * 2.5, Math.PI, 0);
           ctx.stroke();
         }
 
-        ctx.strokeStyle = '#ffffff';
+        // 枕木
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = Math.max(2, a.pTrack.scale * 0.36);
+        ctx.beginPath();
+        ctx.moveTo(a.pTrack.x - railHalfW_A * 1.25, a.pTrack.y);
+        ctx.lineTo(a.pTrack.x + railHalfW_A * 1.25, a.pTrack.y);
+        ctx.stroke();
+
+        // レール（夜景時はネオン発光）
+        ctx.strokeStyle = timeTheme === 'night' ? '#fda4af' : '#ffffff';
         ctx.lineWidth = Math.max(2.5, a.pTrack.scale * 0.38);
         ctx.beginPath();
         ctx.moveTo(a.pTrack.x - railHalfW_A, a.pTrack.y);
@@ -876,7 +1081,7 @@
         ctx.lineTo(b.pTrack.x + railHalfW_B, b.pTrack.y);
         ctx.stroke();
 
-        ctx.strokeStyle = '#e11d48';
+        ctx.strokeStyle = timeTheme === 'night' ? '#f43f5e' : '#e11d48';
         ctx.lineWidth = Math.max(1.5, a.pTrack.scale * 0.25);
         ctx.beginPath();
         ctx.moveTo(a.pTrack.x - railHalfW_A, a.pTrack.y);
@@ -888,7 +1093,6 @@
 
       ctx.restore();
 
-      // 高速時の風切り線
       if (rideSpeed > 1.35) {
         ctx.save();
         ctx.beginPath();
@@ -909,7 +1113,6 @@
         ctx.restore();
       }
 
-      // ワイプ時の枠線とラベル、全画面時の車体ノーズ＆ミニマップ
       if (isWipe) {
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 2.5;
@@ -935,7 +1138,6 @@
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        // 標高バー
         const barX = 16;
         const barY = 65;
         const barH = 120;
@@ -947,7 +1149,6 @@
         ctx.fillStyle = cur.y > 70 ? '#f43f5e' : '#38bdf8';
         ctx.fillRect(barX + 2, barY + barH - fillH, 10, fillH);
 
-        // ミニマップ
         const mmSize = 84;
         const mmX = W - mmSize - 14;
         const mmY = 56;
@@ -974,12 +1175,18 @@
       }
     }
 
-    // 3Dフィギュア画面＋右上ワイプ描画
+    // 3Dフィギュア画面＋右上ワイプ描画（海＆ビル窓＆時間帯反映）
     function drawFigure3D(now, state) {
       const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.45, 30, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
-      bgGrad.addColorStop(0, '#1e293b');
-      bgGrad.addColorStop(0.6, '#0f172a');
-      bgGrad.addColorStop(1, '#020617');
+      if (timeTheme === 'sunset') {
+        bgGrad.addColorStop(0, '#4c1d95');
+        bgGrad.addColorStop(0.6, '#1e1b4b');
+        bgGrad.addColorStop(1, '#090d16');
+      } else {
+        bgGrad.addColorStop(0, '#1e293b');
+        bgGrad.addColorStop(0.6, '#0f172a');
+        bgGrad.addColorStop(1, '#020617');
+      }
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
@@ -1053,10 +1260,8 @@
         }
       }
 
-      const grassGrad = ctx.createLinearGradient(cornersTop[0].x, cornersTop[0].y, cornersTop[2].x, cornersTop[2].y);
-      grassGrad.addColorStop(0, '#16a34a');
-      grassGrad.addColorStop(1, '#15803d');
-      ctx.fillStyle = grassGrad;
+      // 台座上面（芝生）
+      ctx.fillStyle = timeTheme === 'night' ? '#064e3b' : '#16a34a';
       ctx.beginPath();
       cornersTop.forEach((c, i) => {
         if (i === 0) ctx.moveTo(c.x, c.y); else ctx.lineTo(c.x, c.y);
@@ -1067,42 +1272,45 @@
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-      ctx.lineWidth = 1;
-      for (let g = -0.75; g <= 0.75; g += 0.25) {
-        const a1 = projectDiorama(g, 0, -baseSize);
-        const a2 = projectDiorama(g, 0,  baseSize);
-        ctx.beginPath(); ctx.moveTo(a1.x, a1.y); ctx.lineTo(a2.x, a2.y); ctx.stroke();
-
-        const b1 = projectDiorama(-baseSize, 0, g);
-        const b2 = projectDiorama( baseSize, 0, g);
-        ctx.beginPath(); ctx.moveTo(b1.x, b1.y); ctx.lineTo(b2.x, b2.y); ctx.stroke();
-      }
+      // 台座右側の海エリア
+      const dSea = [
+        projectDiorama(0.58, 0.2, -baseSize),
+        projectDiorama(baseSize, 0.2, -baseSize),
+        projectDiorama(baseSize, 0.2, baseSize),
+        projectDiorama(0.58, 0.2, baseSize)
+      ];
+      ctx.fillStyle = timeTheme === 'sunset' ? '#be185d' : '#0284c7';
+      ctx.beginPath();
+      dSea.forEach((c, i) => {
+        if (i === 0) ctx.moveTo(c.x, c.y); else ctx.lineTo(c.x, c.y);
+      });
+      ctx.closePath();
+      ctx.fill();
 
       const renderItems = [];
 
-      dioramaTrees.forEach(t => {
+      // ジオラマ上のミニチュアビル＆木
+      dioramaProps.forEach(t => {
         const pBase = projectDiorama(t.x, 0, t.z);
         const pTop = projectDiorama(t.x, t.h, t.z);
         renderItems.push({
           depth: pBase.depth,
           draw: () => {
-            if (t.type === 'tower') {
-              const w = 6 * pBase.persp;
-              ctx.fillStyle = '#64748b';
+            if (t.type === 'building') {
+              const w = 12 * pBase.persp;
+              ctx.fillStyle = timeTheme === 'night' ? '#0f172a' : '#475569';
               ctx.fillRect(pBase.x - w * 0.5, pTop.y, w, pBase.y - pTop.y);
-              ctx.fillStyle = '#94a3b8';
-              ctx.fillRect(pBase.x - w * 0.5, pTop.y, w * 0.35, pBase.y - pTop.y);
+              if (timeTheme === 'night') {
+                ctx.fillStyle = '#fde047';
+                ctx.fillRect(pBase.x - w * 0.3, pTop.y + 4, w * 0.6, (pBase.y - pTop.y) * 0.6);
+              }
             } else {
               const r = 5.5 * pBase.persp;
               ctx.fillStyle = '#78350f';
               ctx.fillRect(pBase.x - r * 0.2, pBase.y - (pBase.y - pTop.y) * 0.35, r * 0.4, (pBase.y - pTop.y) * 0.35);
-              ctx.fillStyle = '#14532d';
+              ctx.fillStyle = timeTheme === 'night' ? '#022c22' : '#14532d';
               ctx.beginPath();
-              ctx.moveTo(pBase.x, pTop.y);
-              ctx.lineTo(pBase.x - r, pBase.y - (pBase.y - pTop.y) * 0.25);
-              ctx.lineTo(pBase.x + r, pBase.y - (pBase.y - pTop.y) * 0.25);
-              ctx.closePath();
+              ctx.arc(pBase.x, pTop.y + (pBase.y - pTop.y) * 0.35, r, 0, Math.PI * 2);
               ctx.fill();
             }
           }
@@ -1160,7 +1368,6 @@
         });
       }
 
-      // ミニチュア車両（ワイプのカメラ位置と完全一致）
       for (let c = 0; c < 3; c++) {
         const carIdx = (tIdx - c * 10 + SAMPLE_COUNT) % SAMPLE_COUNT;
         const cpt = trackSamples[carIdx];
@@ -1183,7 +1390,6 @@
       renderItems.sort((a, b) => b.depth - a.depth);
       renderItems.forEach(item => item.draw());
 
-      // 右上に一人称POVワイプを描画
       if (showWipe) {
         const wr = getWipeRect();
         renderPOVInBox(now, wr.x, wr.y, wr.w, wr.h, true, state);
@@ -1218,6 +1424,7 @@
   </script>
 </body>
 </html>
+
 
 
 
